@@ -71,15 +71,30 @@ const SAMPLE = [
  {id:6,kind:"narration",text:"A Welsh mathematician named Robert Recorde invented it in 1557 because he was tired of writing out the words \"is equal to\" over and over.",spoken:"A Welsh mathematician named Robert Recorde invented it in 1557 because he was tired of writing out the words is equal to over and over.",ops_up_to:2,rant:true},
  {id:7,kind:"narration",text:"So x is 5.",spoken:"So x is 5.",ops_up_to:2},
  {id:8,kind:"latex",text:"x = 5",latex:"x = 5",spoken:"x equals 5",op_index:2,ops_up_to:3,note:"Divide both sides by 2 — that is the answer"},
- {id:9,kind:"narration",text:"Now a fresh board.",spoken:"Now a fresh board.",ops_up_to:4},
- {id:10,kind:"latex",text:"\\frac{1}{2} + \\frac{1}{2} = 1",latex:"\\frac{1}{2} + \\frac{1}{2} = 1",spoken:"one half plus one half equals one",op_index:4,ops_up_to:5},
+ {id:9,kind:"narration",text:"Now let's solve one equation two different ways.",spoken:"Now let's solve one equation two different ways.",ops_up_to:4},
+ {id:10,kind:"latex",text:"2x + 6 = 14",latex:"2x + 6 = 14",spoken:"two x plus six equals fourteen",op_index:4,ops_up_to:5,note:"Two ways to solve this one"},
+ {id:11,kind:"narration",text:"First, subtract 6 from both sides.",spoken:"First, subtract 6 from both sides.",ops_up_to:5},
+ {id:12,kind:"latex",text:"2x = 8",latex:"2x = 8",spoken:"two x equals eight",op_index:5,ops_up_to:6,note:"Subtract 6 from both sides"},
+ {id:13,kind:"narration",text:"Divide by 2.",spoken:"Divide by 2.",ops_up_to:6},
+ {id:14,kind:"latex",text:"x = 4",latex:"x = 4",spoken:"x equals four",op_index:6,ops_up_to:7,note:"Divide by 2"},
+ {id:15,kind:"narration",text:"Or divide everything by 2 first.",spoken:"Or divide everything by 2 first.",ops_up_to:7},
+ {id:16,kind:"latex",text:"x + 3 = 7",latex:"x + 3 = 7",spoken:"x plus three equals seven",op_index:7,ops_up_to:8,note:"Divide everything by 2 first"},
+ {id:17,kind:"narration",text:"Subtract 3.",spoken:"Subtract 3.",ops_up_to:8},
+ {id:18,kind:"latex",text:"x = 4",latex:"x = 4",spoken:"x equals four",op_index:8,ops_up_to:9,note:"Subtract 3"},
+ {id:19,kind:"narration",text:"Both ways land on the same answer.",spoken:"Both ways land on the same answer.",ops_up_to:9},
+ {id:20,kind:"latex",text:"x = 4",latex:"x = 4",spoken:"x equals four",op_index:9,ops_up_to:10,note:"Both paths agree — x is 4"},
 ];
 const OPS = [
  {id:0,kind:"write",latex:"2x + 5 = 15",x:120,y:80,note:"The equation we need to solve",card_id:"start",parents:[]},
  {id:1,kind:"write",latex:"2x = 10",x:120,y:200,note:"Subtract 5 from both sides to isolate the x term",card_id:"subtract",parents:["start"]},
  {id:2,kind:"write",latex:"x = 5",x:120,y:320,note:"Divide both sides by 2 — that is the answer",card_id:"answer",parents:["subtract"]},
  {id:3,kind:"clear"},
- {id:4,kind:"write",latex:"\\frac{1}{2} + \\frac{1}{2} = 1",x:120,y:80},
+ {id:4,kind:"write",latex:"2x + 6 = 14",x:800,y:80,note:"Two ways to solve this one",card_id:"root",parents:[]},
+ {id:5,kind:"write",latex:"2x = 8",x:300,y:220,note:"Subtract 6 from both sides",card_id:"a1",parents:["root"]},
+ {id:6,kind:"write",latex:"x = 4",x:300,y:360,note:"Divide by 2",card_id:"a2",parents:["a1"]},
+ {id:7,kind:"write",latex:"x + 3 = 7",x:1300,y:220,note:"Divide everything by 2 first",card_id:"b1",parents:["root"]},
+ {id:8,kind:"write",latex:"x = 4",x:1300,y:360,note:"Subtract 3",card_id:"b2",parents:["b1"]},
+ {id:9,kind:"write",latex:"x = 4",x:800,y:520,note:"Both paths agree — x is 4",card_id:"merge",parents:["a2","b2"]},
 ];
 let segments = SAMPLE.slice(), ops = OPS.slice();
 let idx=0, playing=false, isPaused=false, captionsOn=true, speakToken=0, fallbackTimer=null;
