@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to use — Whiteboard</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<style>
+body{margin:0;background:#0f1420;color:#e8ecf4;font-family:system-ui,sans-serif}
+header{display:flex;gap:10px;align-items:center;padding:10px 16px;background:#171e2e}
+header h1{font-size:18px;margin:0}.tagline{color:#9aa7bd;font-size:13px}.spacer{flex:1}
+a.btn,button{background:#24304a;color:#e8ecf4;border:1px solid #33415f;border-radius:8px;padding:7px 12px;cursor:pointer;text-decoration:none;font-size:14px}
+main{max-width:720px;margin:0 auto;padding:24px 16px 48px;line-height:1.6}
+h2{font-size:17px;margin:28px 0 8px}.muted{color:#9aa7bd}
+pre{background:#0b0f18;border:1px solid #33415f;border-radius:8px;padding:12px;white-space:pre-wrap;font-family:ui-monospace,monospace;font-size:14px}
+code{background:#0b0f18;padding:2px 6px;border-radius:5px;font-family:ui-monospace,monospace}
+.step{background:#171e2e;border:1px solid #263049;border-radius:10px;padding:16px;margin:16px 0}
+</style>
+</head>
+<body>
+<header><h1>Whiteboard</h1><span class="tagline">A board an AI can write on and talk you through</span><span class="spacer"></span><a href="demo.html" class="btn">← Back to Whiteboard (testing)</a></header>
+<main>
+<h1>How to use</h1>
+<p class="muted">Testing branch preview — the MCP section below needs the running app, not this static demo.</p>
+<p class="muted">Whiteboard doesn't write the lesson itself. Your AI does — into a plain text file called <code>board.md</code>. Whiteboard speaks that file and draws it on the board.</p>
+<div class="step"><b>1. Download SKILL.md</b>
+<p>This is the contract your AI has to follow: plain markdown is spoken, one equation per <code>latex</code> block, <code>&lt;!-- CLEAR --&gt;</code> clears the board. Give this file to your AI.</p>
+<a href="skill.md" download="SKILL.md" class="btn">⬇ Download SKILL.md</a></div>
+<div class="step"><b>2. Ask your AI to write the lesson</b>
+<p>Upload SKILL.md to your AI (ChatGPT, Claude, Gemini, or any other), then ask it something like this — replace the topic with yours:</p>
+<pre id="promptText">Using the attached SKILL.md, summarise quadratic equations into a spoken lesson as board.md. Follow the contract exactly: plain markdown is spoken, one equation per ```latex block, and use &lt;!-- CLEAR --&gt; only when the board is full or the topic changes.</pre>
+<button id="copyBtn" type="button">Copy prompt</button> <span id="copyMsg"></span></div>
+<div class="step"><b>3. Load it into Whiteboard</b>
+<p>Save what the AI gives you as <code>board.md</code>, then go back to Whiteboard and click <b>Upload file</b> and pick it. Then press <b>Play</b> — the board speaks the lesson, and each piece of work appears exactly when it's talked about.</p>
+<a href="demo.html" class="btn">← Back to Whiteboard (testing)</a></div>
+<h2>The contract, in short</h2>
+<p>Plain markdown = narration, spoken aloud. A <code>```latex</code> block = one equation written to the board. <code>&lt;!-- CLEAR --&gt;</code> on its own line = clear the board (the transcript and speech keep going). That's all there is — the full rules are in SKILL.md.</p>
+</main>
+<script>
+document.getElementById("copyBtn").onclick = async () => {
+  try { await navigator.clipboard.writeText(document.getElementById("promptText").textContent); document.getElementById("copyMsg").textContent = "Copied."; }
+  catch (e) { document.getElementById("copyMsg").textContent = "Copy failed — select the text above."; }
+};
+</script>
+</body>
+</html>
