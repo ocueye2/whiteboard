@@ -10,7 +10,8 @@ body{margin:0;background:#0f1420;color:#e8ecf4;font-family:system-ui,sans-serif;
 header{display:flex;gap:10px;align-items:center;padding:10px 16px;background:#171e2e}
 button{background:#24304a;color:#e8ecf4;border:1px solid #33415f;border-radius:8px;padding:7px 12px;cursor:pointer}
 main{flex:1;display:grid;grid-template-columns:65% 35%;min-height:0}
-#boardWrap{position:relative;overflow:auto;background:#0b0f18;scrollbar-width:none}
+#boardWrap{position:relative;overflow:auto;background:#0b0f18;scrollbar-width:none;touch-action:none}
+@media (max-width:700px){main{grid-template-columns:100%;grid-template-rows:minmax(0,1fr) auto}main.noTranscript{grid-template-rows:1fr}#transcriptWrap{border-left:0;border-top:1px solid #263049;max-height:38vh}header{padding:8px 10px;gap:6px}}
 #boardWrap::-webkit-scrollbar{display:none}
 #boardSizer{width:2000px;height:1200px}
 #board{position:relative;width:2000px;height:1200px;transform-origin:top left}
@@ -239,23 +240,70 @@ document.addEventListener("keydown", e => {
   if (e.key === "+" || e.key === "=") { zoomIn(); return; }
   if (e.key === "-") { zoomOut(); return; }
   if (e.key === "0") { zoomReset(); return; }
+  // Space toggles play/pause; Left/Right step segments. Skip when focus is
+  // on a control that already uses these keys (buttons, selects, inputs).
+  const t = e.target.tagName;
+  if (t === "BUTTON" || t === "SELECT" || t === "INPUT" || t === "TEXTAREA") return;
+  if (e.key === " ") { e.preventDefault(); if (playing) pauseTTS(); else play(); return; }
+  if (e.key === "ArrowLeft") { e.preventDefault(); jumpTo(idx - 1); return; }
+  if (e.key === "ArrowRight") { e.preventDefault(); jumpTo(idx + 1); return; }
 });
 applyZoom(false);
-// Middle-click (wheel click) + move pans the board, from anywhere on it.
-// Left-drag pans on empty space too. Plain wheel still scrolls.
+// Pan + pinch: middle-click drag pans from anywhere, left-drag pans on empty
+// space, one-finger touch drag pans from anywhere (touch-action:none on the
+// wrap, so the browser doesn't steal the gesture), and a two-finger pinch
+// zooms the board, snapping to the 25% ladder on release. Plain wheel still scrolls.
 let drag = null;
+const pointers = new Map();
+let pinch = null;
+function pinchDist() {
+  const p = [...pointers.values()];
+  return Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
+}
+function nearestStep(z) {
+  return ZoomMath.STEPS.reduce((a, b) => Math.abs(b - z) < Math.abs(a - z) ? b : a);
+}
 $("boardWrap").addEventListener("pointerdown", e => {
-  if (e.button === 1) {
-    e.preventDefault();
+  pointers.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  if (pointers.size === 2) {
+    // Second finger down: stop any single-pointer drag, start a pinch.
+    drag = null;
+    pinch = {d0: pinchDist(), z0: zoom};
+    $("boardWrap").classList.remove("grabbing");
+    return;
+  }
+  if (e.pointerType === "touch" || e.button === 1) {
+    if (e.button === 1) e.preventDefault();
     drag = {x: e.clientX, y: e.clientY, sl: $("boardWrap").scrollLeft, st: $("boardWrap").scrollTop};
-    $("boardWrap").classList.add("grabbing");
+    if (e.button === 1) $("boardWrap").classList.add("grabbing");
   } else if (e.target.id === "board" || e.target.id === "boardSizer" || e.target.id === "boardWrap" || e.target.id === "edges")
     drag = {x: e.clientX, y: e.clientY, sl: $("boardWrap").scrollLeft, st: $("boardWrap").scrollTop};
 });
 window.addEventListener("pointermove", e => {
+  if (pointers.has(e.pointerId)) pointers.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  if (pinch && pointers.size >= 2) {
+    setZoom(pinch.z0 * pinchDist() / pinch.d0, true);
+    return;
+  }
   if (drag) { $("boardWrap").scrollLeft = drag.sl - (e.clientX - drag.x); $("boardWrap").scrollTop = drag.st - (e.clientY - drag.y); }
 });
-window.addEventListener("pointerup", () => { drag = null; $("boardWrap").classList.remove("grabbing"); });
+function endPointer(e) {
+  pointers.delete(e.pointerId);
+  if (pinch && pointers.size < 2) {
+    // Pinch over: snap to the nearest 25% step.
+    setZoom(nearestStep(zoom), true);
+    pinch = null;
+    // If one finger is still down, let it keep panning from here.
+    if (pointers.size === 1) {
+      const p = [...pointers.values()][0];
+      drag = {x: p.x, y: p.y, sl: $("boardWrap").scrollLeft, st: $("boardWrap").scrollTop};
+    }
+    return;
+  }
+  if (pointers.size === 0) { drag = null; $("boardWrap").classList.remove("grabbing"); }
+}
+window.addEventListener("pointerup", endPointer);
+window.addEventListener("pointercancel", endPointer);
 $("boardWrap").addEventListener("auxclick", e => { if (e.button === 1) e.preventDefault(); });
 const SHOW_ALL = new URLSearchParams(location.search).get("show") === "all";
 if(synth){populateVoices();synth.onvoiceschanged=populateVoices;}else populateVoices();
