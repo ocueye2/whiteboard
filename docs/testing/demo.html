@@ -32,6 +32,9 @@ header{flex-wrap:wrap}
 #scrubWrap{position:relative}#scrubMarks{position:absolute;left:0;right:0;top:0;height:100%;pointer-events:none}
 .clearMark{position:absolute;top:-1px;width:4px;height:20px;background:#e8a33d;border-radius:2px;pointer-events:auto;cursor:pointer;border:0;padding:0}
 .clearDiv{color:#e8a33d;font-size:12px;text-align:center;padding:4px 0;border-top:1px dashed #e8a33d;border-bottom:1px dashed #e8a33d;margin:6px 0}
+.rantMark{position:absolute;top:-1px;width:4px;height:20px;background:#a78bfa;border-radius:2px;pointer-events:auto;cursor:pointer;border:0;padding:0}
+.seg.rant{border-left:3px solid #a78bfa}
+.rantBadge{font-size:11px;color:#c4b5fd;border:1px solid #7a5fd0;border-radius:4px;padding:0 4px;margin-right:6px;vertical-align:middle}
 </style>
 </head>
 <body>
@@ -50,7 +53,7 @@ header{flex-wrap:wrap}
 <div id="controls">
 <button id="rewindBtn">⏮ Rewind</button><button id="playBtn">▶ Play</button>
 <button id="nextBtn">Next ⏭</button><button id="replayBtn">↺ Replay</button><button id="stopBtn">■ Stop</button>
-<label style="color:#9aa7bd;font-size:13px">Voice <select id="voiceSel" style="background:#24304a;color:#e8ecf4;border:1px solid #33415f;border-radius:6px;padding:5px"></select></label><button id="ccBtn" aria-pressed="true">CC</button><span id="ttsStatus">Loading voices…</span>
+<label style="color:#9aa7bd;font-size:13px">Voice <select id="voiceSel" style="background:#24304a;color:#e8ecf4;border:1px solid #33415f;border-radius:6px;padding:5px"></select></label><label style="color:#9aa7bd;font-size:13px"><input type="checkbox" id="skipRants"> Skip rants</label><button id="ccBtn" aria-pressed="true">CC</button><span id="ttsStatus">Loading voices…</span>
 </div>
 </footer>
 <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
@@ -64,10 +67,12 @@ const SAMPLE = [
  {id:2,kind:"latex",text:"2x + 5 = 15",latex:"2x + 5 = 15",spoken:"two x plus five equals fifteen",op_index:0,ops_up_to:1,note:"The equation we need to solve"},
  {id:3,kind:"narration",text:"Subtract 5 from both sides.",spoken:"Subtract 5 from both sides.",ops_up_to:1},
  {id:4,kind:"latex",text:"2x = 10",latex:"2x = 10",spoken:"two x equals ten",op_index:1,ops_up_to:2,note:"Subtract 5 from both sides to isolate the x term"},
- {id:5,kind:"narration",text:"So x is 5.",spoken:"So x is 5.",ops_up_to:2},
- {id:6,kind:"latex",text:"x = 5",latex:"x = 5",spoken:"x equals 5",op_index:2,ops_up_to:3,note:"Divide both sides by 2 — that is the answer"},
- {id:7,kind:"narration",text:"Now a fresh board.",spoken:"Now a fresh board.",ops_up_to:4},
- {id:8,kind:"latex",text:"\\frac{1}{2} + \\frac{1}{2} = 1",latex:"\\frac{1}{2} + \\frac{1}{2} = 1",spoken:"one half plus one half equals one",op_index:4,ops_up_to:5},
+ {id:5,kind:"narration",text:"Quick detour — the equals sign is only about 500 years old.",spoken:"Quick detour — the equals sign is only about 500 years old.",ops_up_to:2,rant:true},
+ {id:6,kind:"narration",text:"A Welsh mathematician named Robert Recorde invented it in 1557 because he was tired of writing out the words \"is equal to\" over and over.",spoken:"A Welsh mathematician named Robert Recorde invented it in 1557 because he was tired of writing out the words is equal to over and over.",ops_up_to:2,rant:true},
+ {id:7,kind:"narration",text:"So x is 5.",spoken:"So x is 5.",ops_up_to:2},
+ {id:8,kind:"latex",text:"x = 5",latex:"x = 5",spoken:"x equals 5",op_index:2,ops_up_to:3,note:"Divide both sides by 2 — that is the answer"},
+ {id:9,kind:"narration",text:"Now a fresh board.",spoken:"Now a fresh board.",ops_up_to:4},
+ {id:10,kind:"latex",text:"\\frac{1}{2} + \\frac{1}{2} = 1",latex:"\\frac{1}{2} + \\frac{1}{2} = 1",spoken:"one half plus one half equals one",op_index:4,ops_up_to:5},
 ];
 const OPS = [
  {id:0,kind:"write",latex:"2x + 5 = 15",x:120,y:80,note:"The equation we need to solve",card_id:"start",parents:[]},
@@ -78,20 +83,23 @@ const OPS = [
 ];
 let segments = SAMPLE.slice(), ops = OPS.slice();
 let idx=0, playing=false, isPaused=false, captionsOn=true, speakToken=0, fallbackTimer=null;
+let skipRants=false; try { skipRants = localStorage.getItem("wb_skip_rants") === "1"; } catch (e) {}
+function nextPlayable(i){ if(!skipRants) return i; while(i<segments.length&&segments[i].rant) i++; return i; }
 let kokoroTts=null, kokoroLoading=null, kokoroAudio=null; const kokoroCache=new Map();
 const KOKORO_VOICES=[["af_heart","Heart — female, US"],["af_bella","Bella — female, US"],["af_sarah","Sarah — female, US"],["af_nicole","Nicole — female, US"],["am_adam","Adam — male, US"],["am_michael","Michael — male, US"],["bf_emma","Emma — female, British"],["bm_george","George — male, British"]];
 let kokoroVoice="af_heart", systemVoice="";
 const $=id=>document.getElementById(id);
 const synth=window.speechSynthesis||null;
-function replay(upTo){const c=[];for(let i=0;i<Math.min(ops.length,upTo);i++){const o=ops[i];if(o.kind==="clear"){if(!SHOW_ALL)c.length=0;}else{let cy=o.y;if(SHOW_ALL){while(c.some(k=>k.x===o.x&&k.y===cy))cy+=120;}c.push({...o,y:cy});}}return c;}
+function replay(upTo){const c=[];for(let i=0;i<Math.min(ops.length,upTo);i++){const o=ops[i];if(o.kind==="clear"){if(!SHOW_ALL)c.length=0;}else{if(skipRants&&!SHOW_ALL&&o.rant)continue;let cy=o.y;if(SHOW_ALL){while(c.some(k=>k.x===o.x&&k.y===cy))cy+=120;}c.push({...o,y:cy});}}return c;}
 function visibleCards(){if(SHOW_ALL) return replay(ops.length);const s=segments[idx];return replay(s?s.ops_up_to:ops.length);}
 function renderBoard(){const b=$("board");b.innerHTML="";const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("id","edges");svg.setAttribute("width","2000");svg.setAttribute("height","1200");svg.innerHTML='<defs><marker id="edgeArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5ec8a6"/></marker></defs>';b.appendChild(svg);const placed=[];visibleCards().forEach(c=>{const el=document.createElement("div");el.className="card";el.style.left=c.x+"px";el.style.top=c.y+"px";try{katex.render(c.latex,el);}catch(e){el.textContent=c.latex;}el.title=c.note||c.latex;if(c.note){el.classList.add("has-note");const bd=document.createElement("span");bd.className="noteBadge";bd.textContent="ⓘ";bd.title=c.note;el.appendChild(bd);const nt=document.createElement("div");nt.className="noteText";nt.textContent=c.note;el.appendChild(nt);}el.onclick=()=>jumpTo(segments.find(s=>s.op_index===c.id).id);b.appendChild(el);placed.push({card:c,el});});drawEdges(svg,placed);}
 function drawEdges(svg,placed){const byId=new Map();placed.forEach(p=>{if(p.card.card_id)byId.set(p.card.card_id,p);});const NS="http://www.w3.org/2000/svg";placed.forEach(p=>{(p.card.parents||[]).forEach(pid=>{const par=byId.get(pid);if(!par)return;const x1=par.el.offsetLeft+par.el.offsetWidth/2,y1=par.el.offsetTop+par.el.offsetHeight,x2=p.el.offsetLeft+p.el.offsetWidth/2,y2=p.el.offsetTop,dy=Math.max(40,Math.abs(y2-y1)/2);const path=document.createElementNS(NS,"path");path.setAttribute("class","edge");path.setAttribute("d",`M ${x1} ${y1} C ${x1} ${y1+dy}, ${x2} ${y2-dy}, ${x2} ${y2}`);path.setAttribute("marker-end","url(#edgeArrow)");svg.appendChild(path);});});}
 function updateUI(){renderBoard();$("segLabel").textContent=segments.length?`${idx+1} / ${segments.length}`:"0 / 0";$("scrub").max=Math.max(0,segments.length-1);$("scrub").value=idx;document.querySelectorAll(".seg").forEach(el=>el.classList.toggle("active",+el.dataset.id===idx));document.querySelectorAll(".card").forEach(el=>{const s=segments[idx];el.classList.toggle("active",!!s&&s.op_index!==undefined&&+el.dataset.op===s.op_index);});const s=segments[idx];if(s){$("captionText").textContent=s.spoken;$("captionBar").style.display=captionsOn?"":"none";}$("playBtn").textContent=playing?"⏸ Pause":(isPaused?"▶ Resume":"▶ Play");}
 function clearIndices(){const out=[];ops.forEach((op,k)=>{if(op.kind!=="clear")return;const i=segments.findIndex(s=>s.ops_up_to>k);if(i>0&&!out.includes(i))out.push(i);});return out;}
 function renderClearMarks(){const w=$("scrubMarks");if(!w)return;w.innerHTML="";const n=segments.length;if(n<2)return;clearIndices().forEach(i=>{const m=document.createElement("button");m.className="clearMark";m.type="button";m.style.left=(i/(n-1)*100)+"%";m.title="Board cleared here — segment "+(i+1);m.onclick=()=>jumpTo(i);w.appendChild(m);});}
-function renderTranscript(){const tr=$("transcript");tr.innerHTML="";const clears=new Set(clearIndices());segments.forEach(s=>{if(clears.has(s.id)){const dv=document.createElement("div");dv.className="clearDiv";dv.textContent="— Board cleared —";tr.appendChild(dv);}const d=document.createElement("div");if(s.note){d.title=s.note;}d.className="seg "+s.kind;d.dataset.id=s.id;if(s.kind==="latex"){try{katex.render(s.latex,d);}catch(e){d.textContent=s.latex;}}else d.textContent=s.text;if(s.note){const nt=document.createElement("div");nt.className="noteText";nt.textContent=s.note;d.appendChild(nt);}d.onclick=()=>jumpTo(s.id);tr.appendChild(d);});}
-function render(){renderBoard();renderTranscript();renderClearMarks();updateUI();}
+function renderRantMarks(){const w=$("scrubMarks");if(!w)return;const n=segments.length;if(n<2)return;segments.forEach(s=>{if(!s.rant)return;const m=document.createElement("button");m.className="rantMark";m.type="button";m.style.left=(s.id/(n-1)*100)+"%";m.title="Rant — segment "+(s.id+1)+" (click to jump there)";m.onclick=()=>jumpTo(s.id);w.appendChild(m);});}
+function renderTranscript(){const tr=$("transcript");tr.innerHTML="";const clears=new Set(clearIndices());segments.forEach(s=>{if(clears.has(s.id)){const dv=document.createElement("div");dv.className="clearDiv";dv.textContent="— Board cleared —";tr.appendChild(dv);}const d=document.createElement("div");if(s.note){d.title=s.note;}d.className="seg "+s.kind;d.dataset.id=s.id;if(s.kind==="latex"){try{katex.render(s.latex,d);}catch(e){d.textContent=s.latex;}}else d.textContent=s.text;if(s.rant){d.classList.add("rant");const b=document.createElement("span");b.className="rantBadge";b.textContent="Rant";d.prepend(b);}if(s.note){const nt=document.createElement("div");nt.className="noteText";nt.textContent=s.note;d.appendChild(nt);}d.onclick=()=>jumpTo(s.id);tr.appendChild(d);});}
+function render(){renderBoard();renderTranscript();renderClearMarks();renderRantMarks();updateUI();}
 function clearFallback(){if(fallbackTimer){clearTimeout(fallbackTimer);fallbackTimer=null;}}
 async function ensureKokoro(){
   if(kokoroTts) return kokoroTts; if(kokoroLoading) return kokoroLoading;
@@ -125,8 +133,8 @@ function speakCurrent(){const s=segments[idx];if(!s){playing=false;updateUI();re
   const voices=synth?synth.getVoices():[];
   if(!synth||voices.length===0){$("ttsStatus").textContent="No system voices (Zen/Firefox on Linux often has none) — loading Kokoro voice instead…";speakKokoro(s.spoken,token);return;}
   if(synth.speaking||synth.pending){synth.cancel();setTimeout(()=>doSpeak(s.spoken,token),120);}else doSpeak(s.spoken,token);}
-function advance(){if(idx<segments.length-1){idx++;speakCurrent();}else{playing=false;isPaused=false;updateUI();$("ttsStatus").textContent="Finished.";}}
-function play(){if(isPaused&&synth){synth.resume();isPaused=false;playing=true;updateUI();return;}playing=true;isPaused=false;speakCurrent();}
+function advance(){const n=nextPlayable(idx+1);if(n<segments.length){idx=n;speakCurrent();}else{playing=false;isPaused=false;updateUI();$("ttsStatus").textContent="Finished.";}}
+function play(){if(isPaused&&synth){synth.resume();isPaused=false;playing=true;updateUI();return;}idx=nextPlayable(idx);if(idx>=segments.length){playing=false;updateUI();$("ttsStatus").textContent="Finished.";return;}playing=true;isPaused=false;speakCurrent();}
 function pauseTTS(){isPaused=true;playing=false;if(kokoroAudio)kokoroAudio.pause();try{synth.pause();}catch(e){}updateUI();$("ttsStatus").textContent="Paused.";}
 function stopAll(){speakToken++;clearFallback();isPaused=false;playing=false;if(kokoroAudio){kokoroAudio.pause();kokoroAudio=null;}if(synth)synth.cancel();updateUI();$("ttsStatus").textContent="Stopped.";}
 function jumpTo(i){idx=Math.max(0,Math.min(segments.length-1,i));const w=playing;speakToken++;clearFallback();if(synth)synth.cancel();isPaused=false;if(w){playing=true;setTimeout(speakCurrent,120);}else updateUI();}
@@ -135,6 +143,7 @@ $("rewindBtn").onclick=()=>jumpTo(idx-1);$("nextBtn").onclick=()=>jumpTo(idx+1);
 $("replayBtn").onclick=()=>{if(playing)speakCurrent();else updateUI();};
 $("stopBtn").onclick=stopAll;
 $("ccBtn").onclick=()=>{captionsOn=!captionsOn;$("ccBtn").setAttribute("aria-pressed",String(captionsOn));updateUI();};
+const skipBox=$("skipRants");if(skipBox){skipBox.checked=skipRants;skipBox.onchange=e=>{skipRants=e.target.checked;try{localStorage.setItem("wb_skip_rants",skipRants?"1":"0");}catch(_){}updateUI();};}
 $("scrub").oninput=e=>jumpTo(+e.target.value);
 function populateVoices(){const sel=$("voiceSel");if(!sel)return;sel.innerHTML="";const voices=synth?synth.getVoices():[];
   if(voices.length){const o0=document.createElement("option");o0.value="";o0.textContent="System default";sel.appendChild(o0);
@@ -230,15 +239,17 @@ const SHOW_ALL = new URLSearchParams(location.search).get("show") === "all";
 if(synth){populateVoices();synth.onvoiceschanged=populateVoices;}else populateVoices();
 // Upload: parse .md/.txt locally (same rules as parser.py, simplified)
 function parseFile(text){
-  const lines=text.splitlines?text.split("\n"):text.split("\n");let segs=[],o=[],sid=0,oid=0,nextY=80;
+  const lines=text.splitlines?text.split("\n"):text.split("\n");let segs=[],o=[],sid=0,oid=0,nextY=80,inRant=false;
   let i=0;while(i<lines.length){const line=lines[i];
+    if(/^\s*<!--\s*RANT\s*-->\s*$/.test(line)){inRant=true;i++;continue;}
+    if(/^\s*<!--\s*(?:\/RANT|END\s+RANT)\s*-->\s*$/.test(line)){inRant=false;i++;continue;}
     if(/^\s*<!--\s*CLEAR\s*-->\s*$/.test(line)){o.push({id:oid++,kind:"clear"});nextY=80;i++;continue;}
     const m=line.match(/^```latex(?:\s*@(-?\d+)\s*,\s*(-?\d+))?\s*(.*?)\s*$/);
     const attrs={};if(m){(m[3]||"").replace(/(\w+)="([^"]*)"/g,(a,k,v)=>{attrs[k]=v;return a;});}
     if(m){let buf=[],j=i+1;while(j<lines.length&&lines[j].trim()!=="```"){buf.push(lines[j]);j++;}const latex=buf.join("\n").trim();
-      if(latex){const x=m[1]?+m[1]:120,y=m[2]?+m[2]:nextY;const note=attrs.note||null;const card_id=attrs.id||null;const parents=attrs.parent?attrs.parent.split(",").map(s=>s.trim()).filter(Boolean):[];const op={id:oid++,kind:"write",latex,x,y,note,card_id,parents};o.push(op);segs.push({id:sid++,kind:"latex",text:latex,latex,spoken:latex.replace("="," equals "),op_index:op.id,ops_up_to:o.length,note});if(!m[1])nextY=y+120;}
+      if(latex){const x=m[1]?+m[1]:120,y=m[2]?+m[2]:nextY;const note=attrs.note||null;const card_id=attrs.id||null;const parents=attrs.parent?attrs.parent.split(",").map(s=>s.trim()).filter(Boolean):[];const op={id:oid++,kind:"write",latex,x,y,note,card_id,parents,rant:inRant};o.push(op);segs.push({id:sid++,kind:"latex",text:latex,latex,spoken:latex.replace("="," equals "),op_index:op.id,ops_up_to:o.length,note,rant:inRant});if(!m[1])nextY=y+120;}
       i=j+1;continue;}
-    if(line.trim()){segs.push({id:sid++,kind:"narration",text:line.trim(),spoken:line.trim(),ops_up_to:o.length});}
+    if(line.trim()){segs.push({id:sid++,kind:"narration",text:line.trim(),spoken:line.trim(),ops_up_to:o.length,rant:inRant});}
     i++;}
   return {segments:segs,ops:o};
 }
