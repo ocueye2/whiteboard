@@ -265,6 +265,13 @@ ai-math-board/
 - **D5. Repo name:** `ai-math-board` is provisional. User's call before the GitHub push.
 - **D6. Seed example:** default = seed the `2x + 5 = 15` example on first run. Alternative = start with an empty board.
 
+## v0.1.1 changes (Dec 8, 2026 — user-reported)
+
+- **TTS did not work (v0.1.0 bug):** `speakCurrent()` called `synth.cancel()` then `synth.speak()` in the same tick — Chrome drops that utterance. Pause called `resume()` right after `pause()`. Fixed as in README §TTS fix, plus a `ttsStatus` line in the player.
+- **File upload:** `POST /api/upload` (multipart `.md`/`.txt`, 1 MB) + Upload button + drag-and-drop onto the page. Upload replaces `board.md`.
+- **Progressive reveal:** the board only shows work when the AI talks about it. Each segment carries `ops_up_to` (parser); the client replays ops only up to the current segment, so a card appears when spoken, stays until `CLEAR`, and scrubbing back hides later work. `Follow speech: on` toggle in the top bar shows all work instead.
+- **Pages test:** `docs/demo.html` is a static copy of the same TTS player + reveal logic, for testing in a real browser on GitHub Pages (the Flask app itself cannot run on Pages).
+
 ## Build order (when the user says build)
 
 1. `parser.py` + `verbaliser.py` + tests first (the contract — everything else hangs off it).

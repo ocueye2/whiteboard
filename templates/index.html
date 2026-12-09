@@ -13,7 +13,11 @@
   <span id="status">board.md • <span id="updated">—</span> • <span id="watch">● watching</span></span>
   <span class="spacer"></span>
   <button id="clearBtn" title="Clear the board (session view only)">Clear board</button>
+  <button id="followBtn" aria-pressed="true" title="Only show work when the AI talks about it; turn off to show all work">Follow speech: on</button>
   <a id="downloadBtn" href="/download/board.md" download="board.md" class="btn" title="Download board.md">⬇ Download board.md</a>
+  <button id="uploadBtn" title="Upload a .md / .txt file to replace board.md">⬆ Upload file</button>
+  <input id="fileInput" type="file" accept=".md,.markdown,.txt" hidden>
+  <span id="uploadMsg"></span>
   <button id="editorBtn">Edit file</button>
 </header>
 
@@ -48,6 +52,7 @@
     <label>Voice <select id="voiceSel"><option value="">System default</option></select></label>
     <label><input type="checkbox" id="autoSpeak"> Auto-speak new text</label>
     <button id="ccBtn" aria-pressed="true" title="Toggle captions">CC</button>
+    <span id="ttsStatus">Loading voices…</span>
   </div>
 </footer>
 

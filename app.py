@@ -158,6 +158,24 @@ def api_save():
     return jsonify(_read_parsed())
 
 
+@app.post("/api/upload")
+def api_upload():
+    """File upload: a .md / .txt file replaces board.md. 1 MB cap."""
+    if "file" not in request.files:
+        return jsonify({"error": "no file uploaded (field name: file)"}), 400
+    f = request.files["file"]
+    name = (f.filename or "").lower()
+    if not name.endswith((".md", ".markdown", ".txt")):
+        return jsonify({"error": "upload a .md or .txt file"}), 400
+    raw = f.read(MAX_FILE_BYTES + 1)
+    if len(raw) > MAX_FILE_BYTES:
+        return jsonify({"error": "file too large (max 1 MB)"}), 413
+    _ensure_file()
+    BOARD_FILE.write_bytes(raw)
+    _broadcast()
+    return jsonify(_read_parsed())
+
+
 @app.get("/api/events")
 def events():
     q: queue.Queue = queue.Queue()

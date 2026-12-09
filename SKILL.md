@@ -3,6 +3,15 @@
 You are an AI writing a spoken math lesson. You do **not** call any API.
 You write one text file. The app watches it, speaks it, and draws it.
 
+## The file
+
+- Path: `data/board.md` in the repo, or `/app/data/board.md` in the container.
+  If you are running locally, that is `./data/board.md`.
+- Download the current file first if you need it: in the web UI, click
+  **Download board.md**, or `GET /board.md`.
+- **Append, do not rewrite.** Add one new section per step. Rewriting the
+  whole file erases the lesson history and breaks rewind.
+
 ## The three rules
 
 ### 1. Plain markdown is spoken

@@ -46,6 +46,19 @@ def test_empty_and_no_latex():
     assert r["ops"] == [] and len(r["segments"]) == 1
 
 
+def test_progressive_reveal_ops_up_to():
+    # Board only shows work up to the segment being spoken.
+    r = parse("Intro.\n\n```latex\na = 1\n```\n\nMore.\n\n```latex\nb = 2\n```\n\n<!-- CLEAR -->\n\nAfter clear.\n")
+    ups = [s["ops_up_to"] for s in r["segments"]]
+    assert ups[0] == 0  # intro, before any write
+    assert ups[1] == 1  # first equation
+    assert ups[2] == 1  # narration after it, still 1 card
+    assert ups[3] == 2
+    assert ups[4] == 3  # after CLEAR: replay up to 3 ops = empty board
+    assert replay(r["ops"], ups[1]) and len(replay(r["ops"], ups[1])) == 1
+    assert replay(r["ops"], ups[4]) == []
+
+
 def test_heading_and_sentence_split():
     r = parse("# Title\n\nFirst sentence. Second sentence.\n")
     kinds = [s["kind"] for s in r["segments"]]

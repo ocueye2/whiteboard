@@ -23,6 +23,7 @@ docker compose up -d --build
 
 - Data lives in `./data` — `board.md` is the whole lesson. Edit it on the host and the UI updates live (SSE, no refresh).
 - **Downloadable via the web UI:** click **Download board.md** in the top bar, or `GET /download/board.md`. That downloads the source file as an attachment. `GET /board.md` returns the same file inline.
+- **Upload a file:** click **Upload file** in the top bar (or drag a `.md` / `.txt` file onto the page) — it replaces `board.md` via `POST /api/upload`.
 - First run seeds the worked example (`2x + 5 = 15`) if `board.md` does not exist. Set `SEED_EXAMPLE=0` to start empty. It never overwrites an existing file.
 
 ## Run it without Docker
@@ -42,12 +43,20 @@ Read `SKILL.md`. In short:
 
 Append, don't rewrite.
 
+## The board — progressive reveal (v0.1.1)
+
+The board only shows work when the AI talks about it. A card appears when its segment is spoken, stays until a `CLEAR`, and scrubbing back hides later work again. Turn **Follow speech** off in the top bar to show all work at once instead.
+
 ## The player
 
 - **Play / Pause / Stop, Rewind, Next, Replay** — segment by segment (one sentence / one equation at a time).
 - **Caption bar + CC button** — the exact text being spoken, like subtitles. On by default.
 - **Scrub bar, like a video** — drag or click to jump to any segment. Segment-based in v1 (browser speech has no true timestamps, so there is no 0:42 to seek to); the bar shows `segment k / N` and an estimated duration per segment. Scrubbing back past a `CLEAR` re-shows the pre-clear board.
 - Speed 0.5×–2×, voice picker, auto-speak off by default.
+
+## TTS fix (v0.1.1)
+
+v0.1.0's player was silent in Chrome: it spoke synchronously right after `speechSynthesis.cancel()`, which Chrome drops, and Pause called `resume()` immediately after `pause()`. Fixed: cancel only when something is speaking, wait 120 ms before speaking, pause/resume are separate states, one token guards `onend`/`onerror`/fallback so it cannot advance twice, and a status line in the player says how many voices are available or why TTS is silent. A static copy of the same player lives at `docs/demo.html` for testing on GitHub Pages.
 
 ## Endpoints
 
@@ -58,6 +67,7 @@ Append, don't rewrite.
 - `POST /api/file` — replace `board.md` from the in-UI editor (1 MB cap)
 - `GET /board.md` — raw file
 - `GET /download/board.md` — download the file as an attachment
+- `POST /api/upload` — upload a `.md` / `.txt` file (multipart, field `file`, 1 MB cap) to replace `board.md`
 
 ## Production notes
 

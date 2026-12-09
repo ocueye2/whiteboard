@@ -52,8 +52,12 @@ def parse(content: str) -> dict:
     def add_segment(kind: str, text: str, latex: str | None = None,
                     op_index: int | None = None):
         nonlocal seg_id
+        # ops_up_to: how many board ops have happened by this point in the
+        # file. The board only shows work up to the segment being spoken
+        # (progressive reveal), so a segment knows its own board state.
         seg = {"id": seg_id, "kind": kind, "text": text,
-               "latex": latex, "op_index": op_index}
+               "latex": latex, "op_index": op_index,
+               "ops_up_to": len(ops)}
         seg_id += 1
         segments.append(seg)
         return seg

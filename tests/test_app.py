@@ -28,6 +28,24 @@ def test_api_file_and_download(tmp_path, monkeypatch):
     assert client.get("/board.md").status_code == 200
 
 
+def test_upload_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(appmod, "BOARD_FILE", tmp_path / "board.md")
+    monkeypatch.setattr(appmod, "DATA_DIR", tmp_path)
+    with open(tmp_path / "up.md", "wb") as fh:
+        fh.write(b"Uploaded.\n\n```latex\ny = 2\n```\n")
+    with open(tmp_path / "up.md", "rb") as fh:
+        r = client.post("/api/upload", data={"file": (fh, "up.md")},
+                        content_type="multipart/form-data")
+    assert r.status_code == 200
+    assert (tmp_path / "board.md").read_text().startswith("Uploaded.")
+    assert r.get_json()["cards"][0]["latex"] == "y = 2"
+    # Wrong extension rejected
+    with open(tmp_path / "up.md", "rb") as fh:
+        bad = client.post("/api/upload", data={"file": (fh, "up.png")},
+                          content_type="multipart/form-data")
+    assert bad.status_code == 400
+
+
 def test_post_file_and_too_large(tmp_path, monkeypatch):
     monkeypatch.setattr(appmod, "BOARD_FILE", tmp_path / "board.md")
     monkeypatch.setattr(appmod, "DATA_DIR", tmp_path)
