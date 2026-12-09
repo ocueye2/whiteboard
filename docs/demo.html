@@ -105,7 +105,6 @@ let idx=0, playing=false, isPaused=false, captionsOn=true, speakToken=0, fallbac
 // Persisted player state (localStorage, same keys as the Flask app where they
 // exist): captions on/off, current segment, transcript scroll position.
 try{captionsOn=localStorage.getItem("amb_cc")!=="0";const s=parseInt(localStorage.getItem("wb_idx")||"0",10);if(isFinite(s))idx=Math.max(0,Math.min(segments.length-1,s));}catch(e){}
-$("ccBtn").setAttribute("aria-pressed",String(captionsOn));
 let skipRants=false; try { skipRants = localStorage.getItem("wb_skip_rants") === "1"; } catch (e) {}
 function nextPlayable(i){ if(!skipRants) return i; while(i<segments.length&&segments[i].rant) i++; return i; }
 let kokoroTts=null, kokoroLoading=null, kokoroAudio=null; const kokoroCache=new Map();
@@ -158,7 +157,20 @@ function speakCurrent(){const s=segments[idx];if(!s){playing=false;updateUI();re
   if(!synth||voices.length===0){$("ttsStatus").textContent="No system voices (Zen/Firefox on Linux often has none) — loading Kokoro voice instead…";speakKokoro(s.spoken,token);return;}
   if(synth.speaking||synth.pending){synth.cancel();setTimeout(()=>doSpeak(s.spoken,token),120);}else doSpeak(s.spoken,token);}
 function advance(){const n=nextPlayable(idx+1);if(n<segments.length){idx=n;speakCurrent();}else{playing=false;isPaused=false;updateUI();$("ttsStatus").textContent="Finished.";}}
-function play(){if(isPaused&&synth){synth.resume();isPaused=false;playing=true;updateUI();return;}idx=nextPlayable(idx);if(idx>=segments.length){playing=false;updateUI();$("ttsStatus").textContent="Finished.";return;}playing=true;isPaused=false;speakCurrent();}
+function play(){
+  if(isPaused){
+    // Resume the engine that is actually speaking. The old code only called
+    // synth.resume(), so resuming a paused Kokoro segment flipped the button
+    // back to Pause while the audio stayed paused forever.
+    const voices=synth?synth.getVoices():[];
+    if((!synth||voices.length===0)&&kokoroAudio){isPaused=false;playing=true;kokoroAudio.play();$("ttsStatus").textContent="Speaking with Kokoro — "+kokoroVoice+".";updateUI();return;}
+    if(synth&&voices.length){isPaused=false;playing=true;synth.resume();$("ttsStatus").textContent="Resumed.";updateUI();return;}
+    // Nothing resumable (e.g. paused while Kokoro was still generating):
+    // fall through and re-speak the current segment from the top.
+    isPaused=false;playing=false;
+  }
+  idx=nextPlayable(idx);if(idx>=segments.length){playing=false;updateUI();$("ttsStatus").textContent="Finished.";return;}playing=true;isPaused=false;speakCurrent();
+}
 function pauseTTS(){isPaused=true;playing=false;if(kokoroAudio)kokoroAudio.pause();try{synth.pause();}catch(e){}updateUI();$("ttsStatus").textContent="Paused.";}
 function stopAll(){speakToken++;clearFallback();isPaused=false;playing=false;if(kokoroAudio){kokoroAudio.pause();kokoroAudio=null;}if(synth)synth.cancel();updateUI();$("ttsStatus").textContent="Stopped.";}
 function jumpTo(i){idx=Math.max(0,Math.min(segments.length-1,i));const w=playing;speakToken++;clearFallback();if(synth)synth.cancel();isPaused=false;if(w){playing=true;setTimeout(speakCurrent,120);}else updateUI();}
@@ -166,6 +178,7 @@ $("playBtn").onclick=()=>{if(playing)pauseTTS();else play();};
 $("rewindBtn").onclick=()=>jumpTo(idx-1);$("nextBtn").onclick=()=>jumpTo(idx+1);
 $("replayBtn").onclick=()=>{if(playing)speakCurrent();else updateUI();};
 $("stopBtn").onclick=stopAll;
+$("ccBtn").setAttribute("aria-pressed",String(captionsOn));
 $("ccBtn").onclick=()=>{captionsOn=!captionsOn;try{localStorage.setItem("amb_cc",captionsOn?"1":"0");}catch(_){}$("ccBtn").setAttribute("aria-pressed",String(captionsOn));updateUI();};
 const skipBox=$("skipRants");if(skipBox){skipBox.checked=skipRants;skipBox.onchange=e=>{skipRants=e.target.checked;try{localStorage.setItem("wb_skip_rants",skipRants?"1":"0");}catch(_){}updateUI();};}
 let hideTranscript=false;try{hideTranscript=localStorage.getItem("wb_hide_transcript")==="1";}catch(e){}
