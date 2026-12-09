@@ -21,6 +21,9 @@ let zoom = 1, panX = 0, panY = 0;
 let speakToken = 0, fallbackTimer = null, voicesLoaded = false;
 const $ = id => document.getElementById(id);
 const synth = window.speechSynthesis || null;
+let ttsEngine = "auto"; // "speech" | "kokoro" | "auto"
+let kokoroTts = null, kokoroLoading = null, kokoroAudio = null;
+const kokoroCache = new Map(); // spoken text -> blob URL
 
 function spoken(seg) { return seg.spoken || seg.text || ""; }
 function estSecs(seg) { const w = spoken(seg).split(/\s+/).filter(Boolean).length; return Math.max(1, Math.round(w / 150 * 60 / rate)); }
@@ -132,6 +135,49 @@ function doSpeak(text, token) {
   }, estSecs(data.segments[idx]) * 1000 + 4000);
 }
 
+async function ensureKokoro() {
+  if (kokoroTts) return kokoroTts;
+  if (kokoroLoading) return kokoroLoading;
+  setTtsStatus("Loading Kokoro voice… (~88 MB, first time only, cached in your browser)");
+  kokoroLoading = (async () => {
+    const { KokoroTTS } = await import("https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/+esm");
+    const tts = await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", {device: "wasm", dtype: "q8"});
+    kokoroTts = tts;
+    setTtsStatus("Kokoro voice ready (af_heart).");
+    return tts;
+  })();
+  try { return await kokoroLoading; }
+  catch (e) { kokoroLoading = null; setTtsStatus("Kokoro failed to load: " + e.message + " — captions still work."); throw e; }
+}
+
+function speechVoices() { try { return synth ? synth.getVoices() : []; } catch (e) { return []; } }
+function speechAvailable() { return !!synth && speechVoices().length > 0; }
+
+async function speakWithKokoro(text, token) {
+  try {
+    const tts = await ensureKokoro();
+    if (token !== speakToken || !playing) return;
+    let url = kokoroCache.get(text);
+    if (!url) {
+      const audio = await tts.generate(text, {voice: "af_heart"});
+      const blob = await audio.toBlob();
+      url = URL.createObjectURL(blob);
+      kokoroCache.set(text, url);
+    }
+    if (token !== speakToken || !playing) return;
+    if (kokoroAudio) { kokoroAudio.pause(); kokoroAudio = null; }
+    const el = new Audio(url);
+    el.playbackRate = rate;
+    kokoroAudio = el;
+    el.onended = () => { if (token === speakToken && playing) advance(); };
+    el.onerror = () => { setTtsStatus("Kokoro audio failed to play."); if (token === speakToken && playing) advance(); };
+    await el.play();
+    setTtsStatus("Speaking with Kokoro (in-browser voice).");
+  } catch (e) {
+    if (token === speakToken && playing) advance();
+  }
+}
+
 function speakCurrent() {
   const seg = data.segments[idx];
   if (!seg) { playing = false; isPaused = false; updatePlayerUI(); return; }
@@ -139,13 +185,15 @@ function speakCurrent() {
   const token = ++speakToken;
   clearFallback();
   const text = spoken(seg);
+  // Engine choice: system speech if it actually has voices, otherwise
+  // Kokoro in-browser TTS (Zen / Firefox on Linux often has 0 voices).
+  const wantKokoro = ttsEngine === "kokoro" || (ttsEngine === "auto" && !speechAvailable());
+  if (wantKokoro) { speakWithKokoro(text, token); return; }
   if (!synth || !("speechSynthesis" in window)) {
-    setTtsStatus("TTS not supported in this browser — captions + transcript still work.");
-    fallbackTimer = setTimeout(() => { if (token === speakToken && playing) advance(); }, estSecs(seg) * 1000);
+    setTtsStatus("No system voices — loading Kokoro voice instead…");
+    speakWithKokoro(text, token);
     return;
   }
-  // Only cancel when something is actually speaking/pending, and wait
-  // before speaking again — cancel-then-speak in the same tick is dropped by Chrome.
   if (synth.speaking || synth.pending) {
     synth.cancel();
     setTimeout(() => doSpeak(text, token), 120);
@@ -161,17 +209,22 @@ function advance() {
 
 function play() {
   if (!data.segments.length) { setTtsStatus("Nothing to speak yet — upload or write a file first."); return; }
-  if (isPaused && synth) { synth.resume(); isPaused = false; playing = true; updatePlayerUI(); return; }
+  if (isPaused) {
+    if (kokoroAudio) kokoroAudio.play();
+    if (synth) synth.resume();
+    isPaused = false; playing = true; updatePlayerUI(); return;
+  }
   playing = true; isPaused = false; speakCurrent();
 }
 function pauseTTS() {
-  if (!synth) { playing = false; updatePlayerUI(); return; }
   isPaused = true; playing = false;
-  try { synth.pause(); } catch (e) {}
+  if (kokoroAudio) kokoroAudio.pause();
+  if (synth) { try { synth.pause(); } catch (e) {} }
   updatePlayerUI(); setTtsStatus("Paused.");
 }
 function stopAll() {
   speakToken++; clearFallback(); isPaused = false; playing = false;
+  if (kokoroAudio) { kokoroAudio.pause(); kokoroAudio = null; }
   if (synth) { try { synth.cancel(); } catch (e) {} }
   updatePlayerUI(); setTtsStatus("Stopped.");
 }
@@ -197,6 +250,8 @@ $("nextBtn").onclick = () => jumpTo(idx + 1);
 $("replayBtn").onclick = () => { const w = playing; if (w) { isPaused = false; speakCurrent(); } else updatePlayerUI(); };
 $("stopBtn").onclick = stopAll;
 $("ccBtn").onclick = () => { captionsOn = !captionsOn; localStorage.setItem("amb_cc", captionsOn ? "1" : "0"); updatePlayerUI(); };
+const engineSel = $("engineSel");
+if (engineSel) engineSel.onchange = e => { ttsEngine = e.target.value; if (playing) speakCurrent(); };
 $("rateSel").value = String(rate);
 $("rateSel").onchange = e => { rate = parseFloat(e.target.value); localStorage.setItem("amb_rate", String(rate)); };
 $("scrub").oninput = e => jumpTo(+e.target.value);

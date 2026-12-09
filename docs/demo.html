@@ -63,6 +63,7 @@ const OPS = [
 ];
 let segments = SAMPLE.slice(), ops = OPS.slice();
 let idx=0, playing=false, isPaused=false, captionsOn=true, speakToken=0, fallbackTimer=null;
+let kokoroTts=null, kokoroLoading=null, kokoroAudio=null; const kokoroCache=new Map();
 const $=id=>document.getElementById(id);
 const synth=window.speechSynthesis||null;
 function replay(upTo){const c=[];for(let i=0;i<Math.min(ops.length,upTo);i++){const o=ops[i];if(o.kind==="clear")c.length=0;else c.push(o);}return c;}
@@ -72,6 +73,24 @@ function updateUI(){renderBoard();$("segLabel").textContent=segments.length?`${i
 function renderTranscript(){const tr=$("transcript");tr.innerHTML="";segments.forEach(s=>{const d=document.createElement("div");d.className="seg "+s.kind;d.dataset.id=s.id;if(s.kind==="latex"){try{katex.render(s.latex,d);}catch(e){d.textContent=s.latex;}}else d.textContent=s.text;d.onclick=()=>jumpTo(s.id);tr.appendChild(d);});}
 function render(){renderBoard();renderTranscript();updateUI();}
 function clearFallback(){if(fallbackTimer){clearTimeout(fallbackTimer);fallbackTimer=null;}}
+async function ensureKokoro(){
+  if(kokoroTts) return kokoroTts; if(kokoroLoading) return kokoroLoading;
+  $("ttsStatus").textContent="Loading Kokoro voice… (~88 MB, first time only, cached)";
+  kokoroLoading=(async()=>{const {KokoroTTS}=await import("https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/+esm");const t=await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX",{device:"wasm",dtype:"q8"});kokoroTts=t;return t;})();
+  return kokoroLoading;
+}
+async function speakKokoro(text,token){
+  try{const tts=await ensureKokoro();if(token!==speakToken||!playing)return;
+    let url=kokoroCache.get(text);
+    if(!url){const a=await tts.generate(text,{voice:"af_heart"});const b=await a.toBlob();url=URL.createObjectURL(b);kokoroCache.set(text,url);}
+    if(token!==speakToken||!playing)return;
+    if(kokoroAudio)kokoroAudio.pause();
+    const el=new Audio(url);kokoroAudio=el;
+    el.onended=()=>{if(token===speakToken&&playing)advance();};
+    el.onerror=()=>{if(token===speakToken&&playing)advance();};
+    await el.play();$("ttsStatus").textContent="Speaking with Kokoro (in-browser voice).";
+  }catch(e){$("ttsStatus").textContent="Kokoro failed: "+e.message;if(token===speakToken&&playing)advance();}
+}
 function doSpeak(text,token){
   if(token!==speakToken||!playing)return;
   const u=new SpeechSynthesisUtterance(text);u.rate=1;
@@ -82,12 +101,13 @@ function doSpeak(text,token){
   fallbackTimer=setTimeout(()=>{if(token===speakToken&&playing&&synth&&!synth.speaking&&!synth.pending)advance();},4000);
 }
 function speakCurrent(){const s=segments[idx];if(!s){playing=false;updateUI();return;}updateUI();const token=++speakToken;clearFallback();
-  if(!synth){$("ttsStatus").textContent="TTS not supported in this browser.";fallbackTimer=setTimeout(()=>{if(token===speakToken&&playing)advance();},2000);return;}
+  const voices=synth?synth.getVoices():[];
+  if(!synth||voices.length===0){$("ttsStatus").textContent="No system voices (Zen/Firefox on Linux often has none) — loading Kokoro voice instead…";speakKokoro(s.spoken,token);return;}
   if(synth.speaking||synth.pending){synth.cancel();setTimeout(()=>doSpeak(s.spoken,token),120);}else doSpeak(s.spoken,token);}
 function advance(){if(idx<segments.length-1){idx++;speakCurrent();}else{playing=false;isPaused=false;updateUI();$("ttsStatus").textContent="Finished.";}}
 function play(){if(isPaused&&synth){synth.resume();isPaused=false;playing=true;updateUI();return;}playing=true;isPaused=false;speakCurrent();}
-function pauseTTS(){isPaused=true;playing=false;try{synth.pause();}catch(e){}updateUI();$("ttsStatus").textContent="Paused.";}
-function stopAll(){speakToken++;clearFallback();isPaused=false;playing=false;if(synth)synth.cancel();updateUI();$("ttsStatus").textContent="Stopped.";}
+function pauseTTS(){isPaused=true;playing=false;if(kokoroAudio)kokoroAudio.pause();try{synth.pause();}catch(e){}updateUI();$("ttsStatus").textContent="Paused.";}
+function stopAll(){speakToken++;clearFallback();isPaused=false;playing=false;if(kokoroAudio){kokoroAudio.pause();kokoroAudio=null;}if(synth)synth.cancel();updateUI();$("ttsStatus").textContent="Stopped.";}
 function jumpTo(i){idx=Math.max(0,Math.min(segments.length-1,i));const w=playing;speakToken++;clearFallback();if(synth)synth.cancel();isPaused=false;if(w){playing=true;setTimeout(speakCurrent,120);}else updateUI();}
 $("playBtn").onclick=()=>{if(playing)pauseTTS();else play();};
 $("rewindBtn").onclick=()=>jumpTo(idx-1);$("nextBtn").onclick=()=>jumpTo(idx+1);

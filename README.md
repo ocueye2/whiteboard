@@ -54,6 +54,10 @@ The board only shows work when the AI talks about it. A card appears when its se
 - **Scrub bar, like a video** — drag or click to jump to any segment. Segment-based in v1 (browser speech has no true timestamps, so there is no 0:42 to seek to); the bar shows `segment k / N` and an estimated duration per segment. Scrubbing back past a `CLEAR` re-shows the pre-clear board.
 - Speed 0.5×–2×, voice picker, auto-speak off by default.
 
+## TTS in Zen / Firefox (v0.1.2)
+
+Zen (Firefox on Linux) has no system voices — `speechSynthesis` is empty there, so the player used to say "TTS not supported". Now it falls back to **Kokoro in-browser TTS** (open 82M model, `af_heart`, WASM q8, ~88 MB downloaded once and cached). Use the system voice when it exists, Kokoro when it doesn't, or force it with Engine → Kokoro in the player. First Play in Zen takes a while to load the model — the status line says so.
+
 ## TTS fix (v0.1.1)
 
 v0.1.0's player was silent in Chrome: it spoke synchronously right after `speechSynthesis.cancel()`, which Chrome drops, and Pause called `resume()` immediately after `pause()`. Fixed: cancel only when something is speaking, wait 120 ms before speaking, pause/resume are separate states, one token guards `onend`/`onerror`/fallback so it cannot advance twice, and a status line in the player says how many voices are available or why TTS is silent. A static copy of the same player lives at `docs/demo.html` for testing on GitHub Pages.

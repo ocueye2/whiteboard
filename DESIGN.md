@@ -265,6 +265,10 @@ ai-math-board/
 - **D5. Repo name:** `ai-math-board` is provisional. User's call before the GitHub push.
 - **D6. Seed example:** default = seed the `2x + 5 = 15` example on first run. Alternative = start with an empty board.
 
+## v0.1.2 changes (Dec 8, 2026 — user-reported, Zen)
+
+- **TTS still silent in Zen, even after installing system voices:** Zen/Firefox on Linux gets voices from speech-dispatcher, which is often empty. Fix: Kokoro in-browser TTS fallback (kokoro-js 1.2.1, `onnx-community/Kokoro-82M-v1.0-ONNX`, device wasm, dtype q8, voice af_heart). Auto engine: system speech if voices exist, else Kokoro; Engine select in the player forces System / Kokoro / Auto. Audio is generated per segment, cached by text, played via an Audio element (pause/resume/scrub work). First load ~88 MB, cached in the browser.
+
 ## v0.1.1 changes (Dec 8, 2026 — user-reported)
 
 - **TTS did not work (v0.1.0 bug):** `speakCurrent()` called `synth.cancel()` then `synth.speak()` in the same tick — Chrome drops that utterance. Pause called `resume()` right after `pause()`. Fixed as in README §TTS fix, plus a `ttsStatus` line in the player.
