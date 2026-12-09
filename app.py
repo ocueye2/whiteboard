@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import queue
 import threading
 import time
@@ -29,19 +30,19 @@ EXAMPLE = """# A worked example
 
 Solve 2x + 5 = 15.
 
-```latex @120,80 note="The equation we need to solve"
+```latex @120,80 id="start" note="The equation we need to solve"
 2x + 5 = 15
 ```
 
 Subtract 5 from both sides.
 
-```latex @120,200
+```latex @120,200 id="subtract" parent="start"
 2x = 10
 ```
 
 So x is 5.
 
-```latex @120,320
+```latex @120,320 id="answer" parent="subtract"
 x = 5
 ```
 
@@ -268,6 +269,18 @@ def _tool_board_write_latex(key, args):
         if not isinstance(note, str):
             return {"error": "note must be a string"}
         note = note.replace('"', "'").replace("\n", " ").strip()[:200] or None
+    card_id = args.get("id")
+    if card_id is not None:
+        if not isinstance(card_id, str) or not re.match(r"^[A-Za-z][A-Za-z0-9_-]{0,63}$", card_id.strip()):
+            return {"error": "id must start with a letter, letters/digits/-/_, max 64 chars"}
+        card_id = card_id.strip()
+    parents = args.get("parent")
+    if parents is not None:
+        if not isinstance(parents, str):
+            return {"error": "parent must be a string id, or a comma list 'a,b'"}
+        parents = ",".join(p.strip() for p in parents.split(",") if p.strip())
+        if not parents:
+            parents = None
     x, y = args.get("x"), args.get("y")
     fence = "```latex"
     if x is not None and y is not None:
@@ -276,6 +289,10 @@ def _tool_board_write_latex(key, args):
         except (TypeError, ValueError):
             return {"error": "x/y must be numbers"}
         fence += f" @{xi},{yi}"
+    if card_id:
+        fence += f' id="{card_id}"'
+    if parents:
+        fence += f' parent="{parents}"'
     if note:
         fence += f' note="{note}"'
     block = fence + "\n" + latex + "\n```"

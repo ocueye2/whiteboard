@@ -17,7 +17,6 @@ let rate = parseFloat(localStorage.getItem("amb_rate") || "1");
 let boardOpLimit = null;
 let sessionCleared = false;
 let followSpeech = true; // only show work when the AI talks about it; reveal up to the current segment, keep it until CLEAR
-let zoom = 1, panX = 0, panY = 0;
 let speakToken = 0, fallbackTimer = null, voicesLoaded = false;
 const $ = id => document.getElementById(id);
 const synth = window.speechSynthesis || null;
@@ -39,7 +38,8 @@ function setTtsStatus(msg) { const el = $("ttsStatus"); if (el) el.textContent =
 
 function visibleCards() {
   if (sessionCleared) return [];
-  if (!followSpeech) return boardOpLimit === null ? data.cards : replayCards(boardOpLimit);
+  // Show-all mode ignores CLEARs: "show all work" means every card, not just the ones after the last clear.
+  if (!followSpeech) return boardOpLimit === null ? replayCards(data.ops.length, true) : replayCards(boardOpLimit);
   const seg = data.segments[idx];
   const upTo = seg && seg.ops_up_to !== undefined ? seg.ops_up_to : data.ops.length;
   return replayCards(upTo);
@@ -74,29 +74,64 @@ function renderClearMarks() {
 function renderBoard() {
   const board = $("board");
   board.innerHTML = "";
+  // SVG edge layer: inside #board so it scrolls with the cards.
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("id", "edges");
+  svg.setAttribute("width", "2000"); svg.setAttribute("height", "1200");
+  svg.innerHTML = '<defs><marker id="edgeArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5ec8a6"/></marker></defs>';
+  board.appendChild(svg);
   const cards = visibleCards();
+  const placed = []; // {card, el} — measured after append for edge geometry
   cards.forEach(c => {
     const el = document.createElement("div");
     el.className = "card"; el.dataset.op = c.id;
     el.style.left = c.x + "px"; el.style.top = c.y + "px";
     try { katex.render(c.latex, el, {throwOnError: true}); }
     catch (e) { el.classList.add("err"); el.textContent = "Could not render: " + c.latex; }
-    // One note field, two places: shown beside the equation in the card,
-    // and available as the hover tooltip. No second note system.
+    // Hover note: the AI's short explanation of this step, if it wrote one.
+    // Falls back to the LaTeX itself. A badge marks cards that have a note.
     el.title = c.note || c.latex;
     if (c.note) {
       el.classList.add("has-note");
       const badge = document.createElement("span");
       badge.className = "noteBadge"; badge.textContent = "ⓘ"; badge.title = c.note;
       el.appendChild(badge);
+      // Notes beside equations (testing): the same note, shown under the
+      // equation on the card — one note field, shown beside and on hover.
       const nt = document.createElement("div");
       nt.className = "noteText"; nt.textContent = c.note;
       el.appendChild(nt);
     }
     el.onclick = () => { const s = data.segments.find(s => s.op_index === c.id); if (s) jumpTo(s.id); };
     board.appendChild(el);
+    placed.push({card: c, el});
   });
-  board.style.transform = `translate(${panX}px,${panY}px) scale(${zoom})`;
+  drawEdges(svg, placed);
+}
+
+function drawEdges(svg, placed) {
+  // Git-tree edges: parent bottom edge -> child top edge, arrow into the
+  // child. Only drawn when BOTH endpoints are currently visible, so
+  // edges follow progressive reveal and disappear with CLEAR.
+  const byId = new Map();
+  placed.forEach(p => { if (p.card.card_id) byId.set(p.card.card_id, p); });
+  const NS = "http://www.w3.org/2000/svg";
+  placed.forEach(p => {
+    (p.card.parents || []).forEach(pid => {
+      const parent = byId.get(pid);
+      if (!parent) return;
+      const x1 = parent.el.offsetLeft + parent.el.offsetWidth / 2;
+      const y1 = parent.el.offsetTop + parent.el.offsetHeight;
+      const x2 = p.el.offsetLeft + p.el.offsetWidth / 2;
+      const y2 = p.el.offsetTop;
+      const dy = Math.max(40, Math.abs(y2 - y1) / 2);
+      const path = document.createElementNS(NS, "path");
+      path.setAttribute("class", "edge");
+      path.setAttribute("d", `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}`);
+      path.setAttribute("marker-end", "url(#edgeArrow)");
+      svg.appendChild(path);
+    });
+  });
 }
 
 function render() {
@@ -129,11 +164,17 @@ function render() {
   updatePlayerUI();
 }
 
-function replayCards(upTo) {
+function replayCards(upTo, ignoreClear) {
   const cards = []; let n = 0;
   for (const op of data.ops) { if (n >= upTo) break; n++;
-    if (op.kind === "clear") cards.length = 0;
-    else if (op.kind === "write") cards.push({id: op.id, latex: op.latex, x: op.x, y: op.y}); }
+    if (op.kind === "clear") { if (!ignoreClear) cards.length = 0; }
+    else if (op.kind === "write") {
+      let cy = op.y;
+      // In show-all mode pre-clear cards share positions with post-clear ones; nudge down until the spot is free.
+      if (ignoreClear) { while (cards.some(c => c.x === op.x && c.y === cy)) cy += 120; }
+      cards.push({id: op.id, latex: op.latex, x: op.x, y: cy, note: op.note,
+                  card_id: op.card_id || null, parents: op.parents || []});
+    } }
   return cards;
 }
 
@@ -323,6 +364,9 @@ $("scrub").oninput = e => jumpTo(+e.target.value);
 $("scrub").onchange = e => jumpTo(+e.target.value);
 document.addEventListener("keydown", e => {
   if (e.target.tagName === "TEXTAREA" || (e.target.tagName === "INPUT" && e.target.type !== "range")) return;
+  // When the board itself has focus, arrows scroll it (native); otherwise
+  // they jump between segments.
+  if (e.target.id === "boardWrap") return;
   if (e.key === "ArrowLeft") jumpTo(idx - 1);
   if (e.key === "ArrowRight") jumpTo(idx + 1);
 });
@@ -365,12 +409,19 @@ function populateVoices() {
 function fillVoices() { populateVoices(); }
 if (synth) { fillVoices(); synth.onvoiceschanged = () => { voicesLoaded = true; populateVoices(); }; }
 else populateVoices();
-// Board pan / zoom
+// Board pan: drag empty space to scroll the board area. The wheel is
+// NOT hijacked (it used to zoom, which is why the board could not be
+// scrolled at all): wheel / trackpad / keyboard scroll natively, because
+// #boardWrap is overflow:auto around the 2000x1200 board.
 let drag = null;
-$("boardWrap").addEventListener("pointerdown", e => { if (e.target.id === "board" || e.target.id === "boardWrap") drag = {x: e.clientX - panX, y: e.clientY - panY}; });
-window.addEventListener("pointermove", e => { if (drag) { panX = e.clientX - drag.x; panY = e.clientY - drag.y; $("board").style.transform = `translate(${panX}px,${panY}px) scale(${zoom})`; } });
+$("boardWrap").addEventListener("pointerdown", e => {
+  if (e.target.id === "board" || e.target.id === "boardWrap" || e.target.id === "edges")
+    drag = {x: e.clientX, y: e.clientY, sl: $("boardWrap").scrollLeft, st: $("boardWrap").scrollTop};
+});
+window.addEventListener("pointermove", e => {
+  if (drag) { $("boardWrap").scrollLeft = drag.sl - (e.clientX - drag.x); $("boardWrap").scrollTop = drag.st - (e.clientY - drag.y); }
+});
 window.addEventListener("pointerup", () => drag = null);
-$("boardWrap").addEventListener("wheel", e => { e.preventDefault(); zoom = Math.max(.3, Math.min(2.5, zoom * (e.deltaY < 0 ? 1.1 : .9))); $("board").style.transform = `translate(${panX}px,${panY}px) scale(${zoom})`; }, {passive: false});
 $("clearBtn").onclick = () => { sessionCleared = true; render(); };
 const followBtn = $("followBtn");
 if (followBtn) followBtn.onclick = () => {

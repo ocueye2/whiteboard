@@ -46,11 +46,9 @@ at x=120, 120 px below the last card:
 
 ### 2b. A `note="..."` on the fence explains the step on hover
 
-Optional, max 200 chars. It is **not** spoken — it is shown beside
-the equation on the card, and also as a tooltip when the user hovers
-it (a ⓘ badge marks cards that have one). One note field, two places.
-Use it to say what the step *is*, or to flag a common mistake, or a
-topic that was skipped — in a few words.
+Optional, max 200 chars. It is **not** spoken — it shows as a tooltip
+when the user hovers the card (and a ⓘ badge marks cards that have one).
+Use it to say what the step *is*, in a few words.
 
 ```markdown
 ```latex @120,200 note="Subtract 5 from both sides to isolate the x term"
@@ -63,6 +61,37 @@ Without a position it works the same way:
 ```markdown
 ```latex note="The equation we need to solve"
 2x + 5 = 15
+```
+```
+
+### 2c. `id="..."` + `parent="..."` make a git tree
+
+Optional. Give a card an `id`, then link later cards to it with
+`parent="..."`. The board draws an arrow from each parent's bottom
+edge to the child's top edge. One parent with several children is a
+branch; a child with a comma list, `parent="a,b"`, merges two parents
+into one. A `parent` that names no card is ignored (and reported as
+an error) — the card still lands on the board, just unlinked.
+
+```markdown
+```latex @120,80 id="root"
+2x + 5 = 15
+```
+
+Two ways forward from the same step:
+
+```latex @120,200 id="subtract" parent="root"
+2x = 10
+```
+
+```latex @500,200 id="divide" parent="root"
+x + 2.5 = 7.5
+```
+
+And they merge back:
+
+```latex @300,320 id="answer" parent="subtract,divide"
+x = 5
 ```
 ```
 
@@ -133,6 +162,8 @@ calls/hour/key). No OAuth, no login — local / tunnel only.
   x/y optional; omit them to auto-stack. One equation per call.
   Optional `"note": "Subtract 5 from both sides"` attaches a hover
   note to the card (max 200 chars).
+  Optional `"id": "step2"` names the card; optional `"parent": "root"`
+  (or `"parent": "a,b"` to merge) links it into the git tree.
 - `board_clear` — `{"confirm": true}`. Appends `<!-- CLEAR -->`.
   Without `confirm: true` it refuses.
 

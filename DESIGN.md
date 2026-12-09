@@ -8,7 +8,7 @@
 
 A Docker app that watches **one text file** and turns it into a spoken math lesson on a board. An AI (any AI — Muse, Gemini, a local model, a human) writes markdown + LaTeX into that file. The app displays the markdown, **speaks it with TTS**, and writes the LaTeX onto a board. It can also clear the board, on command from the same file.
 
-**No MCP.** This was explicitly cut 2026-12-08. There is no MCP server, no MCP tools, no Bearer keys, no OAuth. The file *is* the interface. That is the whole point: any AI that can write a text file can drive the board, with no server protocol to implement.
+**MCP added v0.1.4 (reversing the earlier cut):** the file is still the interface — MCP just writes to it. `POST /mcp` (JSON-RPC 2.0, MCP 2025-06-18) with `board_get` / `board_write_latex` / `board_clear`, Bearer keys minted in-app, SHA256-hash-only, revocable, 120/hr. No OAuth, no users. See the v0.1.4 section below.
 
 ## The file is the API
 
@@ -252,7 +252,7 @@ whiteboard/
 
 ## Security / limits (v1, stated honestly)
 
-- No auth, no MCP, no LLM key in the app. Anyone who can reach the port can read the board and replace `board.md` via `POST /api/file`. Run it on localhost or behind the user's own tunnel / reverse proxy with auth in front. Do not expose 8101 directly to the internet.
+- No auth (MCP keys are Bearer <redacted>, not user accounts), no LLM key in the app. Anyone who can reach the port can read the board and replace `board.md` via `POST /api/file`. Run it on localhost or behind the user's own tunnel / reverse proxy with auth in front. Do not expose 8101 directly to the internet.
 - `POST /api/file` capped at 1 MB; LaTeX blocks capped at 2,000 chars each; max 500 board ops per file (beyond that, oldest writes are dropped from the board view but kept in the transcript — file is still the truth).
 - No secrets in the repo, no `.env` committed. `SECRET_KEY` is not needed with no sessions; if sessions are ever added, fail-fast without one (Canvas MCP rule).
 

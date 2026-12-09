@@ -74,3 +74,24 @@ def test_mcp_write_with_note(tmp_path, monkeypatch):
     card = r.get_json()["result"]["structuredContent"]["cards"][0]
     assert card["note"] == "Isolate x"
     assert 'note="Isolate x"' in (tmp_path / "board.md").read_text()
+
+
+def test_mcp_write_with_id_and_parent(tmp_path, monkeypatch):
+    key = _mint(tmp_path, monkeypatch)
+    r = _call(key, "tools/call", {"name": "board_write_latex",
+                                  "arguments": {"latex": "2x + 5 = 15", "id": "root"}})
+    assert r.get_json()["result"]["structuredContent"]["cards"][0]["card_id"] == "root"
+    r = _call(key, "tools/call", {"name": "board_write_latex",
+                                  "arguments": {"latex": "2x = 10", "id": "a", "parent": "root"}})
+    card = r.get_json()["result"]["structuredContent"]["cards"][1]
+    assert card["card_id"] == "a" and card["parents"] == ["root"]
+    text = (tmp_path / "board.md").read_text()
+    assert 'id="root"' in text and 'parent="root"' in text
+    # merge: comma list
+    r = _call(key, "tools/call", {"name": "board_write_latex",
+                                  "arguments": {"latex": "x = 5", "id": "m", "parent": "a,root"}})
+    assert r.get_json()["result"]["structuredContent"]["cards"][2]["parents"] == ["a", "root"]
+    # bad id refused
+    r = _call(key, "tools/call", {"name": "board_write_latex",
+                                  "arguments": {"latex": "y = 1", "id": "1bad"}})
+    assert r.get_json()["result"]["isError"] is True

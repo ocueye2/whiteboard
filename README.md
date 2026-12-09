@@ -6,6 +6,8 @@ The file *is* the interface. See `SKILL.md` for the one-page contract any AI fol
 
 **[▶ Try the live demo](https://ocueye2.github.io/whiteboard/demo.html)** — no install needed. It plays the worked example in your browser (TTS included, Kokoro fallback if your browser has no system voices). The demo is static, so file upload works but MCP and the server-side features need the app below.
 
+![Whiteboard in use](docs/screenshot.png)
+
 ## Run it — one command
 
 ```bash
