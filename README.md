@@ -4,14 +4,22 @@ A Docker app that watches **one text file** and turns it into a spoken math less
 
 **No MCP.** There is no MCP server, no keys, no OAuth. The file *is* the interface. See `SKILL.md` for the one-page contract any AI follows to write the file.
 
-## Run it (Docker — the intended way)
+## Run it — one command
+
+```bash
+docker run -d --name ai-math-board -p 8101:8101 -v ai-math-board-data:/app/data ghcr.io/ocueye2/ai-math-board:v0.1.0
+```
+
+Then open **http://&lt;host&gt;:8101**
+
+That one command pulls the image, creates a named volume for `board.md`, and starts it. To stop / remove it later: `docker rm -f ai-math-board` (the volume keeps your file).
+
+## Run it from source (Docker Compose)
 
 ```bash
 cp .env.example .env
 docker compose up -d --build
 ```
-
-Then open **http://&lt;host&gt;:8101**
 
 - Data lives in `./data` — `board.md` is the whole lesson. Edit it on the host and the UI updates live (SSE, no refresh).
 - **Downloadable via the web UI:** click **Download board.md** in the top bar, or `GET /download/board.md`. That downloads the source file as an attachment. `GET /board.md` returns the same file inline.
