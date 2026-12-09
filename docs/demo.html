@@ -102,18 +102,23 @@ const OPS = [
 ];
 let segments = SAMPLE.slice(), ops = OPS.slice();
 let idx=0, playing=false, isPaused=false, captionsOn=true, speakToken=0, fallbackTimer=null;
+// Persisted player state (localStorage, same keys as the Flask app where they
+// exist): captions on/off, current segment, transcript scroll position.
+try{captionsOn=localStorage.getItem("amb_cc")!=="0";const s=parseInt(localStorage.getItem("wb_idx")||"0",10);if(isFinite(s))idx=Math.max(0,Math.min(segments.length-1,s));}catch(e){}
+$("ccBtn").setAttribute("aria-pressed",String(captionsOn));
 let skipRants=false; try { skipRants = localStorage.getItem("wb_skip_rants") === "1"; } catch (e) {}
 function nextPlayable(i){ if(!skipRants) return i; while(i<segments.length&&segments[i].rant) i++; return i; }
 let kokoroTts=null, kokoroLoading=null, kokoroAudio=null; const kokoroCache=new Map();
 const KOKORO_VOICES=[["af_heart","Heart — female, US"],["af_bella","Bella — female, US"],["af_sarah","Sarah — female, US"],["af_nicole","Nicole — female, US"],["am_adam","Adam — male, US"],["am_michael","Michael — male, US"],["bf_emma","Emma — female, British"],["bm_george","George — male, British"]];
 let kokoroVoice="af_heart", systemVoice="";
+try{kokoroVoice=localStorage.getItem("wb_kokoro_voice")||"af_heart";systemVoice=localStorage.getItem("wb_system_voice")||"";}catch(e){}
 const $=id=>document.getElementById(id);
 const synth=window.speechSynthesis||null;
 function replay(upTo){const c=[];for(let i=0;i<Math.min(ops.length,upTo);i++){const o=ops[i];if(o.kind==="clear"){if(!SHOW_ALL)c.length=0;}else{if(skipRants&&!SHOW_ALL&&o.rant)continue;let cy=o.y;if(SHOW_ALL){while(c.some(k=>k.x===o.x&&k.y===cy))cy+=120;}c.push({...o,y:cy});}}return c;}
 function visibleCards(){if(SHOW_ALL) return replay(ops.length);const s=segments[idx];return replay(s?s.ops_up_to:ops.length);}
 function renderBoard(){const b=$("board");b.innerHTML="";const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("id","edges");svg.setAttribute("width","2000");svg.setAttribute("height","1200");svg.innerHTML='<defs><marker id="edgeArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5ec8a6"/></marker></defs>';b.appendChild(svg);const placed=[];visibleCards().forEach(c=>{const el=document.createElement("div");el.className="card";el.style.left=c.x+"px";el.style.top=c.y+"px";try{katex.render(c.latex,el);}catch(e){el.textContent=c.latex;}el.title=c.note||c.latex;if(c.note){el.classList.add("has-note");const bd=document.createElement("span");bd.className="noteBadge";bd.textContent="ⓘ";bd.title=c.note;el.appendChild(bd);const nt=document.createElement("div");nt.className="noteText";nt.textContent=c.note;el.appendChild(nt);}el.onclick=()=>jumpTo(segments.find(s=>s.op_index===c.id).id);b.appendChild(el);placed.push({card:c,el});});drawEdges(svg,placed);}
 function drawEdges(svg,placed){const byId=new Map();placed.forEach(p=>{if(p.card.card_id)byId.set(p.card.card_id,p);});const NS="http://www.w3.org/2000/svg";placed.forEach(p=>{(p.card.parents||[]).forEach(pid=>{const par=byId.get(pid);if(!par)return;const x1=par.el.offsetLeft+par.el.offsetWidth/2,y1=par.el.offsetTop+par.el.offsetHeight,x2=p.el.offsetLeft+p.el.offsetWidth/2,y2=p.el.offsetTop,dy=Math.max(40,Math.abs(y2-y1)/2);const path=document.createElementNS(NS,"path");path.setAttribute("class","edge");path.setAttribute("d",`M ${x1} ${y1} C ${x1} ${y1+dy}, ${x2} ${y2-dy}, ${x2} ${y2}`);path.setAttribute("marker-end","url(#edgeArrow)");svg.appendChild(path);});});}
-function updateUI(){renderBoard();$("segLabel").textContent=segments.length?`${idx+1} / ${segments.length}`:"0 / 0";$("scrub").max=Math.max(0,segments.length-1);$("scrub").value=idx;document.querySelectorAll(".seg").forEach(el=>el.classList.toggle("active",+el.dataset.id===idx));document.querySelectorAll(".card").forEach(el=>{const s=segments[idx];el.classList.toggle("active",!!s&&s.op_index!==undefined&&+el.dataset.op===s.op_index);});const s=segments[idx];if(s){$("captionText").textContent=s.spoken;$("captionBar").style.display=captionsOn?"":"none";}$("playBtn").textContent=playing?"⏸ Pause":(isPaused?"▶ Resume":"▶ Play");}
+function updateUI(){try{localStorage.setItem("wb_idx",String(idx));}catch(_){}renderBoard();$("segLabel").textContent=segments.length?`${idx+1} / ${segments.length}`:"0 / 0";$("scrub").max=Math.max(0,segments.length-1);$("scrub").value=idx;document.querySelectorAll(".seg").forEach(el=>el.classList.toggle("active",+el.dataset.id===idx));document.querySelectorAll(".card").forEach(el=>{const s=segments[idx];el.classList.toggle("active",!!s&&s.op_index!==undefined&&+el.dataset.op===s.op_index);});const s=segments[idx];if(s){$("captionText").textContent=s.spoken;$("captionBar").style.display=captionsOn?"":"none";}$("playBtn").textContent=playing?"⏸ Pause":(isPaused?"▶ Resume":"▶ Play");}
 function clearIndices(){const out=[];ops.forEach((op,k)=>{if(op.kind!=="clear")return;const i=segments.findIndex(s=>s.ops_up_to>k);if(i>0&&!out.includes(i))out.push(i);});return out;}
 function renderClearMarks(){const w=$("scrubMarks");if(!w)return;w.innerHTML="";const n=segments.length;if(n<2)return;clearIndices().forEach(i=>{const m=document.createElement("button");m.className="clearMark";m.type="button";m.style.left=(i/(n-1)*100)+"%";m.title="Board cleared here — segment "+(i+1);m.onclick=()=>jumpTo(i);w.appendChild(m);});}
 function renderRantMarks(){const w=$("scrubMarks");if(!w)return;const n=segments.length;if(n<2)return;segments.forEach(s=>{if(!s.rant)return;const m=document.createElement("button");m.className="rantMark";m.type="button";m.style.left=(s.id/(n-1)*100)+"%";m.title="Rant — segment "+(s.id+1)+" (click to jump there)";m.onclick=()=>jumpTo(s.id);w.appendChild(m);});}
@@ -161,7 +166,7 @@ $("playBtn").onclick=()=>{if(playing)pauseTTS();else play();};
 $("rewindBtn").onclick=()=>jumpTo(idx-1);$("nextBtn").onclick=()=>jumpTo(idx+1);
 $("replayBtn").onclick=()=>{if(playing)speakCurrent();else updateUI();};
 $("stopBtn").onclick=stopAll;
-$("ccBtn").onclick=()=>{captionsOn=!captionsOn;$("ccBtn").setAttribute("aria-pressed",String(captionsOn));updateUI();};
+$("ccBtn").onclick=()=>{captionsOn=!captionsOn;try{localStorage.setItem("amb_cc",captionsOn?"1":"0");}catch(_){}$("ccBtn").setAttribute("aria-pressed",String(captionsOn));updateUI();};
 const skipBox=$("skipRants");if(skipBox){skipBox.checked=skipRants;skipBox.onchange=e=>{skipRants=e.target.checked;try{localStorage.setItem("wb_skip_rants",skipRants?"1":"0");}catch(_){}updateUI();};}
 let hideTranscript=false;try{hideTranscript=localStorage.getItem("wb_hide_transcript")==="1";}catch(e){}
 function applyTranscript(){const m=document.querySelector("main");if(m)m.classList.toggle("noTranscript",hideTranscript);const b=$("transcriptBtn");if(b){b.textContent=hideTranscript?"Show transcript":"Hide transcript";b.setAttribute("aria-pressed",String(!hideTranscript));}}
@@ -171,10 +176,11 @@ $("scrub").oninput=e=>jumpTo(+e.target.value);
 function populateVoices(){const sel=$("voiceSel");if(!sel)return;sel.innerHTML="";const voices=synth?synth.getVoices():[];
   if(voices.length){const o0=document.createElement("option");o0.value="";o0.textContent="System default";sel.appendChild(o0);
     voices.forEach(v=>{const o=document.createElement("option");o.value="system:"+v.name;o.textContent=v.name+" ("+v.lang+")";sel.appendChild(o);});
+    if(systemVoice){const opt=[...sel.options].find(o=>o.value==="system:"+systemVoice);if(opt)sel.value=opt.value;}
     $("ttsStatus").textContent=voices.length+" voices available.";}
   else{KOKORO_VOICES.forEach(([id,label])=>{const o=document.createElement("option");o.value="kokoro:"+id;o.textContent=label+(id==="af_heart"?" (default)":"");sel.appendChild(o);});
     sel.value="kokoro:"+kokoroVoice;$("ttsStatus").textContent=KOKORO_VOICES.length+" Kokoro voices available.";}}
-$("voiceSel").onchange=e=>{const v=e.target.value;if(v.startsWith("kokoro:"))kokoroVoice=v.slice(7);else if(v.startsWith("system:"))systemVoice=v.slice(7);else systemVoice="";if(playing)speakCurrent();};
+$("voiceSel").onchange=e=>{const v=e.target.value;try{if(v.startsWith("kokoro:")){kokoroVoice=v.slice(7);localStorage.setItem("wb_kokoro_voice",kokoroVoice);}else if(v.startsWith("system:")){systemVoice=v.slice(7);localStorage.setItem("wb_system_voice",systemVoice);}else{systemVoice="";localStorage.setItem("wb_system_voice","");}}catch(_){}if(playing)speakCurrent();};
 // Zoom math — identical copy of static/zoom.js (pure, no DOM). Zoom is
 // view-only: it never touches board.md, the parser, or the API.
 const ZoomMath = (function () {
@@ -240,10 +246,14 @@ document.addEventListener("keydown", e => {
   if (e.key === "+" || e.key === "=") { zoomIn(); return; }
   if (e.key === "-") { zoomOut(); return; }
   if (e.key === "0") { zoomReset(); return; }
-  // Space toggles play/pause; Left/Right step segments. Skip when focus is
-  // on a control that already uses these keys (buttons, selects, inputs).
+  // Space toggles play/pause; Left/Right step segments. Skip SELECT/INPUT so
+  // arrows still change the voice picker and scrub slider. A focused BUTTON
+  // is NOT skipped: clicking a button leaves focus on it (clicking plain
+  // page background does not move focus), so skipping buttons would kill
+  // the shortcuts right after using the player — Space is handled here with
+  // preventDefault so it can't also fire the button natively.
   const t = e.target.tagName;
-  if (t === "BUTTON" || t === "SELECT" || t === "INPUT" || t === "TEXTAREA") return;
+  if (t === "SELECT" || t === "INPUT" || t === "TEXTAREA") return;
   if (e.key === " ") { e.preventDefault(); if (playing) pauseTTS(); else play(); return; }
   if (e.key === "ArrowLeft") { e.preventDefault(); jumpTo(idx - 1); return; }
   if (e.key === "ArrowRight") { e.preventDefault(); jumpTo(idx + 1); return; }
@@ -376,7 +386,13 @@ function parseFile(text){
 }
 $("uploadBtn").onclick=()=>$("fileInput").click();
 $("fileInput").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{const p=parseFile(r.result);segments=p.segments;ops=p.ops;idx=0;playing=false;isPaused=false;$("uploadMsg").textContent="Uploaded "+f.name+": "+segments.length+" segments, "+ops.length+" board ops.";render();};r.readAsText(f);};
+// Remember where the transcript is scrolled to (throttled while scrolling,
+// plus a flush when leaving the page) and restore it on load.
+let _tsSave=0;
+$("transcriptWrap").addEventListener("scroll",()=>{const now=Date.now();if(now-_tsSave<300)return;_tsSave=now;try{localStorage.setItem("wb_transcript_scroll",String($("transcriptWrap").scrollTop));}catch(_){}});
+window.addEventListener("pagehide",()=>{try{localStorage.setItem("wb_transcript_scroll",String($("transcriptWrap").scrollTop));}catch(_){}});
 render();
+try{const st=parseInt(localStorage.getItem("wb_transcript_scroll")||"0",10);if(isFinite(st)&&st>0)$("transcriptWrap").scrollTop=st;}catch(e){}
 </script>
 </body>
 </html>
