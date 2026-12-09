@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Whiteboard — Pages test demo</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<style>
+body{margin:0;background:#0f1420;color:#e8ecf4;font-family:system-ui,sans-serif;height:100vh;display:flex;flex-direction:column}
+header{display:flex;gap:10px;align-items:center;padding:10px 16px;background:#171e2e}
+button{background:#24304a;color:#e8ecf4;border:1px solid #33415f;border-radius:8px;padding:7px 12px;cursor:pointer}
+main{flex:1;display:grid;grid-template-columns:65% 35%;min-height:0}
+#boardWrap{position:relative;overflow:hidden;background:#0b0f18}
+#board{position:absolute;inset:0}
+.card{position:absolute;background:#fff;color:#111;border-radius:10px;padding:10px 14px;font-size:20px;max-width:520px}
+.card.active{outline:3px solid #5ec8a6}.card.has-note{padding-right:30px}.noteBadge{position:absolute;top:4px;right:6px;font-size:13px;color:#5ec8a6;cursor:help}.noteText{font-size:13px;color:#2c6e57;font-style:italic;margin-top:6px;line-height:1.4}.seg .noteText{color:#8fd8b8;font-style:italic;margin-top:4px}
+#transcriptWrap{border-left:1px solid #263049;padding:12px;overflow:auto;background:#171e2e}
+.seg{padding:8px;border-radius:8px;cursor:pointer}.seg.active{background:#243b33;outline:1px solid #5ec8a6}
+#player{background:#171e2e;border-top:1px solid #263049;padding:10px 16px}
+#captionBar{background:#000;color:#fff;text-align:center;padding:10px;border-radius:8px;font-size:17px;min-height:44px}
+#scrub{width:100%;accent-color:#5ec8a6;margin:10px 0 2px}
+#controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center}
+#ttsStatus{color:#9aa7bd;font-size:13px}
+#scrubWrap{position:relative}#scrubMarks{position:absolute;left:0;right:0;top:0;height:100%;pointer-events:none}
+.clearMark{position:absolute;top:-1px;width:4px;height:20px;background:#e8a33d;border-radius:2px;pointer-events:auto;cursor:pointer;border:0;padding:0}
+.clearDiv{color:#e8a33d;font-size:12px;text-align:center;padding:4px 0;border-top:1px dashed #e8a33d;border-bottom:1px dashed #e8a33d;margin:6px 0}
+</style>
+</head>
+<body>
+<header><h1 style="font-size:18px;margin:0">Whiteboard — Testing preview</h1>
+<span id="testNote" style="color:#9aa7bd;font-size:13px">Testing branch preview: notes shown beside equations. Main demo is at <a href="../demo.html" style="color:#5ec8a6">../demo.html</a>.</span>
+<a href="how-to-use.html" style="background:#24304a;color:#e8ecf4;border:1px solid #33415f;border-radius:8px;padding:7px 12px;cursor:pointer;text-decoration:none;font-size:14px">? How to use</a><button id="uploadBtn">⬆ Upload .md / .txt</button><input id="fileInput" type="file" accept=".md,.markdown,.txt" hidden>
+<span id="uploadMsg"></span></header>
+<main>
+<section id="boardWrap"><div id="board"></div></section>
+<aside id="transcriptWrap"><div id="transcript"></div></aside>
+</main>
+<footer id="player">
+<div id="captionBar"><span id="captionText">Press Play to hear the lesson.</span></div>
+<div id="scrubWrap"><input id="scrub" type="range" min="0" max="0" value="0" step="1" aria-label="Scrub"><div id="scrubMarks" aria-hidden="true"></div></div>
+<div><span id="segLabel">0 / 0</span></div>
+<div id="controls">
+<button id="rewindBtn">⏮ Rewind</button><button id="playBtn">▶ Play</button>
+<button id="nextBtn">Next ⏭</button><button id="replayBtn">↺ Replay</button><button id="stopBtn">■ Stop</button>
+<label style="color:#9aa7bd;font-size:13px">Voice <select id="voiceSel" style="background:#24304a;color:#e8ecf4;border:1px solid #33415f;border-radius:6px;padding:5px"></select></label><button id="ccBtn" aria-pressed="true">CC</button><span id="ttsStatus">Loading voices…</span>
+</div>
+</footer>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script>
+/* Same player as static/app.js (v0.1.1 fix): cancel only if speaking,
+   wait 120ms before speaking again, pause/resume separate, one token
+   guards onend/onerror/fallback so it cannot advance twice. */
+const SAMPLE = [
+ {id:0,kind:"heading",text:"A worked example",spoken:"A worked example",ops_up_to:0},
+ {id:1,kind:"narration",text:"Solve 2x + 5 = 15.",spoken:"Solve 2x plus 5 equals 15.",ops_up_to:0},
+ {id:2,kind:"latex",text:"2x + 5 = 15",latex:"2x + 5 = 15",spoken:"two x plus five equals fifteen",op_index:0,ops_up_to:1,note:"The equation we need to solve"},
+ {id:3,kind:"narration",text:"Subtract 5 from both sides.",spoken:"Subtract 5 from both sides.",ops_up_to:1},
+ {id:4,kind:"latex",text:"2x = 10",latex:"2x = 10",spoken:"two x equals ten",op_index:1,ops_up_to:2,note:"Subtract 5 from both sides to isolate the x term"},
+ {id:5,kind:"narration",text:"So x is 5.",spoken:"So x is 5.",ops_up_to:2},
+ {id:6,kind:"latex",text:"x = 5",latex:"x = 5",spoken:"x equals 5",op_index:2,ops_up_to:3,note:"Divide both sides by 2 — that is the answer"},
+ {id:7,kind:"narration",text:"Now a fresh board.",spoken:"Now a fresh board.",ops_up_to:4},
+ {id:8,kind:"latex",text:"\\frac{1}{2} + \\frac{1}{2} = 1",latex:"\\frac{1}{2} + \\frac{1}{2} = 1",spoken:"one half plus one half equals one",op_index:4,ops_up_to:5},
+];
+const OPS = [
+ {id:0,kind:"write",latex:"2x + 5 = 15",x:120,y:80,note:"The equation we need to solve"},
+ {id:1,kind:"write",latex:"2x = 10",x:120,y:200,note:"Subtract 5 from both sides to isolate the x term"},
+ {id:2,kind:"write",latex:"x = 5",x:120,y:320,note:"Divide both sides by 2 — that is the answer"},
+ {id:3,kind:"clear"},
+ {id:4,kind:"write",latex:"\\frac{1}{2} + \\frac{1}{2} = 1",x:120,y:80},
+];
+let segments = SAMPLE.slice(), ops = OPS.slice();
+let idx=0, playing=false, isPaused=false, captionsOn=true, speakToken=0, fallbackTimer=null;
+let kokoroTts=null, kokoroLoading=null, kokoroAudio=null; const kokoroCache=new Map();
+const KOKORO_VOICES=[["af_heart","Heart — female, US"],["af_bella","Bella — female, US"],["af_sarah","Sarah — female, US"],["af_nicole","Nicole — female, US"],["am_adam","Adam — male, US"],["am_michael","Michael — male, US"],["bf_emma","Emma — female, British"],["bm_george","George — male, British"]];
+let kokoroVoice="af_heart", systemVoice="";
+const $=id=>document.getElementById(id);
+const synth=window.speechSynthesis||null;
+function replay(upTo){const c=[];for(let i=0;i<Math.min(ops.length,upTo);i++){const o=ops[i];if(o.kind==="clear")c.length=0;else c.push(o);}return c;}
+function visibleCards(){const s=segments[idx];return replay(s?s.ops_up_to:ops.length);}
+function renderBoard(){const b=$("board");b.innerHTML="";visibleCards().forEach(c=>{const el=document.createElement("div");el.className="card";el.style.left=c.x+"px";el.style.top=c.y+"px";try{katex.render(c.latex,el);}catch(e){el.textContent=c.latex;}el.title=c.note||c.latex;if(c.note){el.classList.add("has-note");const bd=document.createElement("span");bd.className="noteBadge";bd.textContent="ⓘ";bd.title=c.note;el.appendChild(bd);const nt=document.createElement("div");nt.className="noteText";nt.textContent=c.note;el.appendChild(nt);}el.onclick=()=>jumpTo(segments.find(s=>s.op_index===c.id).id);b.appendChild(el);});}
+function updateUI(){renderBoard();$("segLabel").textContent=segments.length?`${idx+1} / ${segments.length}`:"0 / 0";$("scrub").max=Math.max(0,segments.length-1);$("scrub").value=idx;document.querySelectorAll(".seg").forEach(el=>el.classList.toggle("active",+el.dataset.id===idx));document.querySelectorAll(".card").forEach(el=>{const s=segments[idx];el.classList.toggle("active",!!s&&s.op_index!==undefined&&+el.dataset.op===s.op_index);});const s=segments[idx];if(s){$("captionText").textContent=s.spoken;$("captionBar").style.display=captionsOn?"":"none";}$("playBtn").textContent=playing?"⏸ Pause":(isPaused?"▶ Resume":"▶ Play");}
+function clearIndices(){const out=[];ops.forEach((op,k)=>{if(op.kind!=="clear")return;const i=segments.findIndex(s=>s.ops_up_to>k);if(i>0&&!out.includes(i))out.push(i);});return out;}
+function renderClearMarks(){const w=$("scrubMarks");if(!w)return;w.innerHTML="";const n=segments.length;if(n<2)return;clearIndices().forEach(i=>{const m=document.createElement("button");m.className="clearMark";m.type="button";m.style.left=(i/(n-1)*100)+"%";m.title="Board cleared here — segment "+(i+1);m.onclick=()=>jumpTo(i);w.appendChild(m);});}
+function renderTranscript(){const tr=$("transcript");tr.innerHTML="";const clears=new Set(clearIndices());segments.forEach(s=>{if(clears.has(s.id)){const dv=document.createElement("div");dv.className="clearDiv";dv.textContent="— Board cleared —";tr.appendChild(dv);}const d=document.createElement("div");if(s.note){d.title=s.note;}d.className="seg "+s.kind;d.dataset.id=s.id;if(s.kind==="latex"){try{katex.render(s.latex,d);}catch(e){d.textContent=s.latex;}}else d.textContent=s.text;if(s.note){const nt=document.createElement("div");nt.className="noteText";nt.textContent=s.note;d.appendChild(nt);}d.onclick=()=>jumpTo(s.id);tr.appendChild(d);});}
+function render(){renderBoard();renderTranscript();renderClearMarks();updateUI();}
+function clearFallback(){if(fallbackTimer){clearTimeout(fallbackTimer);fallbackTimer=null;}}
+async function ensureKokoro(){
+  if(kokoroTts) return kokoroTts; if(kokoroLoading) return kokoroLoading;
+  $("ttsStatus").textContent="Loading Kokoro voice… (~88 MB, first time only, cached)";
+  kokoroLoading=(async()=>{const {KokoroTTS}=await import("https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/+esm");const t=await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX",{device:"wasm",dtype:"q8"});kokoroTts=t;return t;})();
+  return kokoroLoading;
+}
+async function speakKokoro(text,token){
+  try{const tts=await ensureKokoro();if(token!==speakToken||!playing)return;
+    const key=kokoroVoice+":"+text; let url=kokoroCache.get(key);
+    if(!url){const a=await tts.generate(text,{voice:kokoroVoice});const b=await a.toBlob();url=URL.createObjectURL(b);kokoroCache.set(key,url);}
+    if(token!==speakToken||!playing)return;
+    if(kokoroAudio)kokoroAudio.pause();
+    const el=new Audio(url);kokoroAudio=el;
+    el.onended=()=>{if(token===speakToken&&playing)advance();};
+    el.onerror=()=>{if(token===speakToken&&playing)advance();};
+    await el.play();$("ttsStatus").textContent="Speaking with Kokoro — "+kokoroVoice+".";
+  }catch(e){$("ttsStatus").textContent="Kokoro failed: "+e.message;if(token===speakToken&&playing)advance();}
+}
+function doSpeak(text,token){
+  if(token!==speakToken||!playing)return;
+  const u=new SpeechSynthesisUtterance(text);u.rate=1;
+  if(systemVoice){const v=synth.getVoices().find(x=>x.name===systemVoice);if(v)u.voice=v;}
+  u.onend=()=>{if(token===speakToken&&playing)advance();};
+  u.onerror=e=>{if(token!==speakToken)return;$("ttsStatus").textContent="TTS error: "+(e.error||"unknown");if(playing)advance();};
+  try{synth.speak(u);$("ttsStatus").textContent="Speaking… "+synth.getVoices().length+" voices available";}catch(e){$("ttsStatus").textContent="TTS failed: "+e.message;}
+  clearFallback();
+  fallbackTimer=setTimeout(()=>{if(token===speakToken&&playing&&synth&&!synth.speaking&&!synth.pending)advance();},4000);
+}
+function speakCurrent(){const s=segments[idx];if(!s){playing=false;updateUI();return;}updateUI();const token=++speakToken;clearFallback();
+  const voices=synth?synth.getVoices():[];
+  if(!synth||voices.length===0){$("ttsStatus").textContent="No system voices (Zen/Firefox on Linux often has none) — loading Kokoro voice instead…";speakKokoro(s.spoken,token);return;}
+  if(synth.speaking||synth.pending){synth.cancel();setTimeout(()=>doSpeak(s.spoken,token),120);}else doSpeak(s.spoken,token);}
+function advance(){if(idx<segments.length-1){idx++;speakCurrent();}else{playing=false;isPaused=false;updateUI();$("ttsStatus").textContent="Finished.";}}
+function play(){if(isPaused&&synth){synth.resume();isPaused=false;playing=true;updateUI();return;}playing=true;isPaused=false;speakCurrent();}
+function pauseTTS(){isPaused=true;playing=false;if(kokoroAudio)kokoroAudio.pause();try{synth.pause();}catch(e){}updateUI();$("ttsStatus").textContent="Paused.";}
+function stopAll(){speakToken++;clearFallback();isPaused=false;playing=false;if(kokoroAudio){kokoroAudio.pause();kokoroAudio=null;}if(synth)synth.cancel();updateUI();$("ttsStatus").textContent="Stopped.";}
+function jumpTo(i){idx=Math.max(0,Math.min(segments.length-1,i));const w=playing;speakToken++;clearFallback();if(synth)synth.cancel();isPaused=false;if(w){playing=true;setTimeout(speakCurrent,120);}else updateUI();}
+$("playBtn").onclick=()=>{if(playing)pauseTTS();else play();};
+$("rewindBtn").onclick=()=>jumpTo(idx-1);$("nextBtn").onclick=()=>jumpTo(idx+1);
+$("replayBtn").onclick=()=>{if(playing)speakCurrent();else updateUI();};
+$("stopBtn").onclick=stopAll;
+$("ccBtn").onclick=()=>{captionsOn=!captionsOn;$("ccBtn").setAttribute("aria-pressed",String(captionsOn));updateUI();};
+$("scrub").oninput=e=>jumpTo(+e.target.value);
+function populateVoices(){const sel=$("voiceSel");if(!sel)return;sel.innerHTML="";const voices=synth?synth.getVoices():[];
+  if(voices.length){const o0=document.createElement("option");o0.value="";o0.textContent="System default";sel.appendChild(o0);
+    voices.forEach(v=>{const o=document.createElement("option");o.value="system:"+v.name;o.textContent=v.name+" ("+v.lang+")";sel.appendChild(o);});
+    $("ttsStatus").textContent=voices.length+" voices available.";}
+  else{KOKORO_VOICES.forEach(([id,label])=>{const o=document.createElement("option");o.value="kokoro:"+id;o.textContent=label+(id==="af_heart"?" (default)":"");sel.appendChild(o);});
+    sel.value="kokoro:"+kokoroVoice;$("ttsStatus").textContent=KOKORO_VOICES.length+" Kokoro voices available.";}}
+$("voiceSel").onchange=e=>{const v=e.target.value;if(v.startsWith("kokoro:"))kokoroVoice=v.slice(7);else if(v.startsWith("system:"))systemVoice=v.slice(7);else systemVoice="";if(playing)speakCurrent();};
+if(synth){populateVoices();synth.onvoiceschanged=populateVoices;}else populateVoices();
+// Upload: parse .md/.txt locally (same rules as parser.py, simplified)
+function parseFile(text){
+  const lines=text.splitlines?text.split("\n"):text.split("\n");let segs=[],o=[],sid=0,oid=0,nextY=80;
+  let i=0;while(i<lines.length){const line=lines[i];
+    if(/^\s*<!--\s*CLEAR\s*-->\s*$/.test(line)){o.push({id:oid++,kind:"clear"});nextY=80;i++;continue;}
+    const m=line.match(/^```latex(?:\s*@(-?\d+)\s*,\s*(-?\d+))?(?:\s*note="([^"]*)")?\s*$/);
+    if(m){let buf=[],j=i+1;while(j<lines.length&&lines[j].trim()!=="```"){buf.push(lines[j]);j++;}const latex=buf.join("\n").trim();
+      if(latex){const x=m[1]?+m[1]:120,y=m[2]?+m[2]:nextY;const note=m[3]||null;const op={id:oid++,kind:"write",latex,x,y,note};o.push(op);segs.push({id:sid++,kind:"latex",text:latex,latex,spoken:latex.replace("="," equals "),op_index:op.id,ops_up_to:o.length,note});if(!m[1])nextY=y+120;}
+      i=j+1;continue;}
+    if(line.trim()){segs.push({id:sid++,kind:"narration",text:line.trim(),spoken:line.trim(),ops_up_to:o.length});}
+    i++;}
+  return {segments:segs,ops:o};
+}
+$("uploadBtn").onclick=()=>$("fileInput").click();
+$("fileInput").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{const p=parseFile(r.result);segments=p.segments;ops=p.ops;idx=0;playing=false;isPaused=false;$("uploadMsg").textContent="Uploaded "+f.name+": "+segments.length+" segments, "+ops.length+" board ops.";render();};r.readAsText(f);};
+render();
+</script>
+</body>
+</html>
