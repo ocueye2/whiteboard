@@ -126,7 +126,12 @@ function replayCards(upTo, ignoreClear) {
   const cards = []; let n = 0;
   for (const op of data.ops) { if (n >= upTo) break; n++;
     if (op.kind === "clear") { if (!ignoreClear) cards.length = 0; }
-    else if (op.kind === "write") cards.push({id: op.id, latex: op.latex, x: op.x, y: op.y, note: op.note}); }
+    else if (op.kind === "write") {
+      let cy = op.y;
+      // In show-all mode pre-clear cards share positions with post-clear ones; nudge down until the spot is free.
+      if (ignoreClear) { while (cards.some(c => c.x === op.x && c.y === cy)) cy += 120; }
+      cards.push({id: op.id, latex: op.latex, x: op.x, y: cy, note: op.note});
+    } }
   return cards;
 }
 
