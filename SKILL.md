@@ -44,6 +44,26 @@ at x=120, 120 px below the last card:
 ```
 ```
 
+### 2b. A `note="..."` on the fence explains the step on hover
+
+Optional, max 200 chars. It is **not** spoken — it shows as a tooltip
+when the user hovers the card (and a ⓘ badge marks cards that have one).
+Use it to say what the step *is*, in a few words.
+
+```markdown
+```latex @120,200 note="Subtract 5 from both sides to isolate the x term"
+2x = 10
+```
+```
+
+Without a position it works the same way:
+
+```markdown
+```latex note="The equation we need to solve"
+2x + 5 = 15
+```
+```
+
 ### 3. `<!-- CLEAR -->` clears the board
 
 On its own line, exactly like that. Use it only when the board is full
@@ -92,4 +112,38 @@ x = 5
 ```
 
 <!-- CLEAR -->
+```
+
+
+---
+
+## MCP (alternative to writing the file)
+
+The text file is still the interface — MCP just writes to it. Same
+Flask app, `POST /mcp`, JSON-RPC 2.0 / MCP 2025-06-18, Bearer key
+`whiteboard_sk_...` (mint at `POST /api/mcp-keys` or the How to Use
+page; shown once, stored as a SHA256 hash only, revocable, 120
+calls/hour/key). No OAuth, no login — local / tunnel only.
+
+- `board_get` — no arguments. Returns the board.md content, segments,
+  ops and current cards.
+- `board_write_latex` — `{"latex": "2x + 5 = 15", "x": 120, "y": 80}`.
+  x/y optional; omit them to auto-stack. One equation per call.
+  Optional `"note": "Subtract 5 from both sides"` attaches a hover
+  note to the card (max 200 chars).
+- `board_clear` — `{"confirm": true}`. Appends `<!-- CLEAR -->`.
+  Without `confirm: true` it refuses.
+
+Config (Gemini / Claude / any MCP client):
+
+```json
+{
+  "mcpServers": {
+    "whiteboard": {
+      "transport": "http",
+      "url": "http://localhost:8101/mcp",
+      "headers": { "Authorization": "Bearer whiteboard_sk_..." }
+    }
+  }
+}
 ```

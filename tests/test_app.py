@@ -54,3 +54,16 @@ def test_post_file_and_too_large(tmp_path, monkeypatch):
     assert (tmp_path / "board.md").read_text() == "New.\n"
     big = client.post("/api/file", json={"content": "x" * 1_000_001})
     assert big.status_code in (413, 400)
+
+
+def test_how_to_use_and_skill_download():
+    r = client.get("/how-to-use")
+    assert r.status_code == 200
+    assert b"How to use" in r.data
+    assert b"/download/skill.md" in r.data
+    assert b"SKILL.md" in r.data
+    dl = client.get("/download/skill.md")
+    assert dl.status_code == 200
+    assert "attachment" in dl.headers.get("Content-Disposition", "")
+    assert b"board.md" in dl.data and b"latex" in dl.data
+    assert client.get("/skill.md").status_code == 200

@@ -1,8 +1,12 @@
-# AI Math Board
+# Whiteboard
 
 A Docker app that watches **one text file** and turns it into a spoken math lesson on a board. An AI (any AI — Muse, Gemini, a local model, a human) writes markdown + LaTeX into `board.md`. The app displays the markdown, **speaks it with TTS**, and writes the LaTeX onto a board.
 
-**No MCP.** There is no MCP server, no keys, no OAuth. The file *is* the interface. See `SKILL.md` for the one-page contract any AI follows to write the file.
+The file *is* the interface. See `SKILL.md` for the one-page contract any AI follows to write the file. MCP is also available (v0.1.4) — it just writes to the same file; see below.
+
+**[▶ Try the live demo](https://ocueye2.github.io/whiteboard/demo.html)** — no install needed. It plays the worked example in your browser (TTS included, Kokoro fallback if your browser has no system voices). The demo is static, so file upload works but MCP and the server-side features need the app below.
+
+![Whiteboard in use](docs/screenshot.png)
 
 ## Run it — one command
 
@@ -53,6 +57,24 @@ The board only shows work when the AI talks about it. A card appears when its se
 - **Caption bar + CC button** — the exact text being spoken, like subtitles. On by default.
 - **Scrub bar, like a video** — drag or click to jump to any segment. Segment-based in v1 (browser speech has no true timestamps, so there is no 0:42 to seek to); the bar shows `segment k / N` and an estimated duration per segment. Scrubbing back past a `CLEAR` re-shows the pre-clear board.
 - Speed 0.5×–2×, voice picker, auto-speak off by default.
+
+## How to use page (v0.1.4)
+
+- **Board notes (v0.1.4):** the AI can add `note="..."` to a latex fence — hovering a card shows what that step is. Also via MCP (`board_write_latex` `note` argument).
+- **? How to use** button in the top bar (next to Upload / Download) opens a How to Use page (`/how-to-use` in the app, `how-to-use.html` in the Pages demo). It has a Download SKILL.md button, a copyable prompt to give your AI with SKILL.md attached, and the three steps to load the resulting `board.md` back in. SKILL.md is served at `/skill.md` and as an attachment at `/download/skill.md`.
+
+## MCP (v0.1.4)
+
+The text file is still the interface — MCP just writes to it. `POST /mcp`, JSON-RPC 2.0 / MCP 2025-06-18, Bearer key `whiteboard_sk_...` (mint it on the How to Use page or `POST /api/mcp-keys`; shown once, stored as a hash, revocable, 120 calls/hour). Tools: `board_get`, `board_write_latex` (latex + optional x/y), `board_clear` (needs `confirm=true`). Full details in SKILL.md.
+
+## TODO
+
+Known outstanding items:
+
+- [ ] Audible TTS on the user's own device (Zen) — Kokoro fallback verified speaking in a cloud browser with 0 system voices, but not yet heard on the user's machine.
+- [ ] Run the published Docker image on the user's machine (image verified in GHCR, never run outside the sandbox).
+- [ ] MCP client end-to-end — tools tested over HTTP here, but not yet connected from a real Gemini / Claude client.
+- [ ] Replay button doesn't restart a finished lesson (press Play after scrubbing back to 1/7 instead).
 
 ## Voices, clear markers (v0.1.3)
 

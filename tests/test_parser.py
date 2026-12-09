@@ -71,3 +71,21 @@ def test_verbaliser():
     assert verbalise(r"\sqrt{144}") == "square root of 144"
     assert verbalise(r"x^2") == "x squared"
     assert verbalise(r"\theta") == "theta"
+
+
+def test_note_on_fence():
+    r = parse('```latex note="The equation to solve"\n2x + 5 = 15\n```\n')
+    assert r["ops"][0]["note"] == "The equation to solve"
+    assert r["segments"][0]["note"] == "The equation to solve"
+    assert replay(r["ops"])[0]["note"] == "The equation to solve"
+    r2 = parse('```latex @300,400 note="Isolate x"\nx = 5\n```\n')
+    assert (r2["ops"][0]["x"], r2["ops"][0]["y"]) == (300, 400)
+    assert r2["ops"][0]["note"] == "Isolate x"
+    r3 = parse('```latex\nx = 5\n```\n')
+    assert r3["ops"][0].get("note") is None
+
+
+def test_note_too_long_truncated():
+    r = parse('```latex note="' + "x" * 250 + '"\nx = 5\n```\n')
+    assert len(r["ops"][0]["note"]) == 200
+    assert r["errors"]

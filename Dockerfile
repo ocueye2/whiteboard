@@ -16,7 +16,7 @@ RUN pip install --no-cache-dir -r requirements.txt \
     && groupadd -r app && useradd -r -m -d /home/app -g app app \
     && mkdir -p /app/data /home/app && chown -R app:app /app /home/app
 
-COPY app.py parser.py verbaliser.py entrypoint.py ./
+COPY app.py parser.py verbaliser.py mcp_core.py entrypoint.py ./
 COPY static ./static
 COPY templates ./templates
 COPY SKILL.md README.md ./

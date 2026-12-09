@@ -18,9 +18,10 @@ DEFAULT_Y = 80
 ROW_GAP = 120
 MAX_LATEX_CHARS = 2000
 MAX_OPS = 500
+MAX_NOTE_CHARS = 200
 
 _CLEAR_RE = re.compile(r"^\s*<!--\s*CLEAR\s*-->\s*$")
-_FENCE_RE = re.compile(r"^```(\w*)\s*(?:@(-?\d+)\s*,\s*(-?\d+))?\s*$")
+_FENCE_RE = re.compile(r"^```(\w*)\s*(?:@(-?\d+)\s*,\s*(-?\d+))?\s*(?:note=\"([^\"]*)\")?\s*$")
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*\S)\s*$")
 _SENTENCE_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(\[]|$)")
 
@@ -50,13 +51,13 @@ def parse(content: str) -> dict:
     n = len(lines)
 
     def add_segment(kind: str, text: str, latex: str | None = None,
-                    op_index: int | None = None):
+                    op_index: int | None = None, note: str | None = None):
         nonlocal seg_id
         # ops_up_to: how many board ops have happened by this point in the
         # file. The board only shows work up to the segment being spoken
         # (progressive reveal), so a segment knows its own board state.
         seg = {"id": seg_id, "kind": kind, "text": text,
-               "latex": latex, "op_index": op_index,
+               "latex": latex, "op_index": op_index, "note": note,
                "ops_up_to": len(ops)}
         seg_id += 1
         segments.append(seg)
@@ -86,6 +87,10 @@ def parse(content: str) -> dict:
             if lang == "latex":
                 x = int(m.group(2)) if m.group(2) is not None else None
                 y = int(m.group(3)) if m.group(3) is not None else None
+                note = m.group(4)
+                if note is not None and len(note) > MAX_NOTE_CHARS:
+                    errors.append({"line": i + 1, "message": "note too long (>200 chars) — truncated"})
+                    note = note[:MAX_NOTE_CHARS]
                 buf: list[str] = []
                 j = i + 1
                 closed = False
@@ -109,9 +114,9 @@ def parse(content: str) -> dict:
                     latex = first
                     px = x if x is not None else next_x
                     py = y if y is not None else next_y
-                    op = add_op("write", latex=latex, x=px, y=py)
+                    op = add_op("write", latex=latex, x=px, y=py, note=note)
                     if op is not None:
-                        add_segment("latex", latex, latex=latex, op_index=op["id"])
+                        add_segment("latex", latex, latex=latex, op_index=op["id"], note=note)
                     if x is None:
                         next_y = py + ROW_GAP
                 else:
@@ -120,9 +125,9 @@ def parse(content: str) -> dict:
                     # Clamp to board so a bad @x,y cannot place a card off-screen.
                     px = max(0, min(BOARD_W - 40, px))
                     py = max(0, min(BOARD_H - 40, py))
-                    op = add_op("write", latex=latex, x=px, y=py)
+                    op = add_op("write", latex=latex, x=px, y=py, note=note)
                     if op is not None:
-                        add_segment("latex", latex, latex=latex, op_index=op["id"])
+                        add_segment("latex", latex, latex=latex, op_index=op["id"], note=note)
                     if x is None:
                         next_y = py + ROW_GAP
                 i = (j + 1) if closed else n
@@ -172,5 +177,5 @@ def replay(ops: list[dict], up_to: int | None = None) -> list[dict]:
             cards = []
         elif op["kind"] == "write":
             cards.append({"id": op["id"], "latex": op["latex"],
-                          "x": op["x"], "y": op["y"]})
+                          "x": op["x"], "y": op["y"], "note": op.get("note")})
     return cards
