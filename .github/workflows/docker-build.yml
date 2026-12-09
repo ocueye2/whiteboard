@@ -1,5 +1,9 @@
 name: Build and test
 
+# Runs tests on every push / PR to main, builds the Docker image, and
+# publishes it to GHCR on version tags (v0.1.0).
+# NOTE: push this file via the GitHub web UI, not the API — the Muse
+# GitHub App integration gets a 403 on .github/workflows/* via the API.
 on:
   push:
     branches: [main]
@@ -42,11 +46,19 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Docker meta
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=latest
+            type=ref,event=tag
+            type=ref,event=branch
+            type=ref,event=pr
       - name: Build image
         uses: docker/build-push-action@v6
         with:
           context: .
           push: ${{ startsWith(github.ref, 'refs/tags/v') }}
-          tags: |
-            ghcr.io/${{ github.repository }}:latest
-            ghcr.io/${{ github.repository }}:${{ github.ref_name }}
+          tags: ${{ steps.meta.outputs.tags }}
