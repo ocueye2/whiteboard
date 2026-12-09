@@ -23,6 +23,8 @@ header{flex-wrap:wrap}
 .card{position:absolute;background:#fff;color:#111;border-radius:10px;padding:10px 14px;font-size:20px;max-width:520px}
 .card.active{outline:3px solid #5ec8a6}.card.has-note{padding-right:30px}.noteBadge{position:absolute;top:4px;right:6px;font-size:13px;color:#5ec8a6;cursor:help}.noteText{font-size:13px;color:#2c6e57;font-style:italic;margin-top:6px;line-height:1.4}.seg .noteText{color:#8fd8b8;font-style:italic;margin-top:4px}
 #transcriptWrap{border-left:1px solid #263049;padding:12px;overflow:auto;background:#171e2e}
+main.noTranscript{grid-template-columns:100%}
+main.noTranscript #transcriptWrap{display:none}
 .seg{padding:8px;border-radius:8px;cursor:pointer}.seg.active{background:#243b33;outline:1px solid #5ec8a6}
 #player{background:#171e2e;border-top:1px solid #263049;padding:10px 16px}
 #captionBar{background:#000;color:#fff;text-align:center;padding:10px;border-radius:8px;font-size:17px;min-height:44px}
@@ -40,7 +42,7 @@ header{flex-wrap:wrap}
 <body>
 <header><h1 style="font-size:18px;margin:0">Whiteboard</h1>
 <span id="zoomBar" title="Zoom the board — plain wheel still scrolls, Ctrl+wheel zooms"><button id="zoomOutBtn" title="Zoom out (−)">−</button><span id="zoomLabel" aria-live="polite">100%</span><button id="zoomInBtn" title="Zoom in (+)">+</button><button id="zoomFitBtn" title="Fit the whole board in view">Fit</button><button id="zoomResetBtn" title="Reset zoom to 100% (0)">Reset</button></span>
-<a href="how-to-use.html" style="background:#24304a;color:#e8ecf4;border:1px solid #33415f;border-radius:8px;padding:7px 12px;cursor:pointer;text-decoration:none;font-size:14px">? How to use</a><button id="uploadBtn">⬆ Upload .md / .txt</button><input id="fileInput" type="file" accept=".md,.markdown,.txt" hidden>
+<a href="how-to-use.html" style="background:#24304a;color:#e8ecf4;border:1px solid #33415f;border-radius:8px;padding:7px 12px;cursor:pointer;text-decoration:none;font-size:14px">? How to use</a><button id="uploadBtn">⬆ Upload .md / .txt</button><input id="fileInput" type="file" accept=".md,.markdown,.txt" hidden><button id="transcriptBtn" aria-pressed="true" title="Hide or show the transcript panel">Hide transcript</button>
 <span id="uploadMsg"></span></header>
 <main>
 <section id="boardWrap" tabindex="0" aria-label="Board — scroll to see the whole 2000 by 1200 board"><div id="boardSizer"><div id="board"></div></div></section>
@@ -57,6 +59,7 @@ header{flex-wrap:wrap}
 </div>
 </footer>
 <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script src="vendor/sre/sre.js"></script>
 <script>
 /* Same player as static/app.js (v0.1.1 fix): cancel only if speaking,
    wait 120ms before speaking again, pause/resume separate, one token
@@ -159,6 +162,10 @@ $("replayBtn").onclick=()=>{if(playing)speakCurrent();else updateUI();};
 $("stopBtn").onclick=stopAll;
 $("ccBtn").onclick=()=>{captionsOn=!captionsOn;$("ccBtn").setAttribute("aria-pressed",String(captionsOn));updateUI();};
 const skipBox=$("skipRants");if(skipBox){skipBox.checked=skipRants;skipBox.onchange=e=>{skipRants=e.target.checked;try{localStorage.setItem("wb_skip_rants",skipRants?"1":"0");}catch(_){}updateUI();};}
+let hideTranscript=false;try{hideTranscript=localStorage.getItem("wb_hide_transcript")==="1";}catch(e){}
+function applyTranscript(){const m=document.querySelector("main");if(m)m.classList.toggle("noTranscript",hideTranscript);const b=$("transcriptBtn");if(b){b.textContent=hideTranscript?"Show transcript":"Hide transcript";b.setAttribute("aria-pressed",String(!hideTranscript));}}
+const trBtn=$("transcriptBtn");if(trBtn){trBtn.onclick=()=>{hideTranscript=!hideTranscript;try{localStorage.setItem("wb_hide_transcript",hideTranscript?"1":"0");}catch(_){}applyTranscript();};}
+applyTranscript();
 $("scrub").oninput=e=>jumpTo(+e.target.value);
 function populateVoices(){const sel=$("voiceSel");if(!sel)return;sel.innerHTML="";const voices=synth?synth.getVoices():[];
   if(voices.length){const o0=document.createElement("option");o0.value="";o0.textContent="System default";sel.appendChild(o0);
@@ -252,6 +259,57 @@ window.addEventListener("pointerup", () => { drag = null; $("boardWrap").classLi
 $("boardWrap").addEventListener("auxclick", e => { if (e.button === 1) e.preventDefault(); });
 const SHOW_ALL = new URLSearchParams(location.search).get("show") === "all";
 if(synth){populateVoices();synth.onvoiceschanged=populateVoices;}else populateVoices();
+// LaTeX -> speakable words. JS port of verbaliser.py (same rules, same order).
+function verbalise(latex){
+  if(!latex) return "";
+  let s = latex.trim();
+  const GREEK = {alpha:"alpha",beta:"beta",gamma:"gamma",delta:"delta",theta:"theta",lambda:"lambda",mu:"mu",pi:"pi",sigma:"sigma",phi:"phi",omega:"omega",infinity:"infinity",infty:"infinity"};
+  for(let k=0;k<3;k++){
+    s = s.replace(/\\frac\{([^{}]*)\}\{([^{}]*)\}/g,(m,a,b)=>" "+a+" over "+b+" ");
+    s = s.replace(/\\sqrt(?:\[([^\]]+)\])?\{([^{}]*)\}/g,(m,n,a)=> n ? " "+n+"th root of "+a+" " : " square root of "+a+" ");
+  }
+  s = s.replace(/\^\{([^{}]+)\}|\^([A-Za-z0-9])/g,(m,a,b)=>{const p=a||b;return p==="2"?" squared ":p==="3"?" cubed ":" to the power "+p+" ";});
+  s = s.replace(/_\{([^{}]+)\}|_([A-Za-z0-9])/g,(m,a,b)=>" sub "+(a||b)+" ");
+  const SIMPLE = [["\\times"," times "],["\\cdot"," times "],["\\div"," divided by "],["\\pm"," plus or minus "],["\\leq"," less than or equal to "],["\\geq"," greater than or equal to "],["\\neq"," not equal to "],["\\approx"," approximately "],["\\rightarrow"," goes to "],["\\left"," "],["\\right"," "],["\\!"," "],["\\,"," "],["\\;"," "],["\\:"," "]];
+  for(const [pat,rep] of SIMPLE) s = s.split(pat).join(rep);
+  s = s.replace(/\\([A-Za-z]+)/g,(m,name)=>" "+(GREEK[name]||name)+" ");
+  s = s.replace(/\{/g," ").replace(/\}/g," ");
+  s = s.replace(/\+/g," plus ").replace(/=/g," equals ");
+  s = s.replace(/(?<!\d)-(?!\s)/g," minus ");
+  s = s.replace(/\*/g," times ").replace(/\//g," over ");
+  s = s.replace(/\s+/g," ").trim();
+  return s;
+}
+// Speech Rule Engine (SRE 4.1.5, vendored in vendor/sre/): proper semantic
+// speech for equations — KaTeX LaTeX -> MathML -> SRE.toSpeech (Clearspeak).
+// Async: until the engine is ready, latex segments keep the regex verbalise()
+// text above; once ready, their spoken text is replaced in place. If SRE
+// fails to load or set up, the regex fallback just keeps working.
+let sreReady=false;
+function sreSpeak(latex){
+  try{
+    if(!sreReady||!window.SRE||!window.katex) return null;
+    const out=katex.renderToString(latex,{output:"mathml",throwOnError:false});
+    const m=out.match(/<math[\s\S]*?<\/math>/);
+    if(!m) return null;
+    const s=SRE.toSpeech(m[0]);
+    return s?s.trim():null;
+  }catch(e){return null;}
+}
+function refreshSpoken(){
+  if(!sreReady) return;
+  let changed=false;
+  for(const seg of segments){
+    if(seg.kind==="latex"){
+      const s=sreSpeak(seg.latex);
+      if(s&&s!==seg.spoken){seg.spoken=s;changed=true;}
+    }
+  }
+  if(changed) updateUI();
+}
+if(window.SRE){
+  SRE.setupEngine({domain:"clearspeak",style:"default",locale:"en",json:"vendor/sre/mathmaps/"}).then(()=>SRE.engineReady()).then(()=>{sreReady=true;refreshSpoken();}).catch(()=>{});
+}
 // Upload: parse .md/.txt locally (same rules as parser.py, simplified)
 function parseFile(text){
   const lines=text.splitlines?text.split("\n"):text.split("\n");let segs=[],o=[],sid=0,oid=0,nextY=80,inRant=false;
@@ -262,7 +320,7 @@ function parseFile(text){
     const m=line.match(/^```latex(?:\s*@(-?\d+)\s*,\s*(-?\d+))?\s*(.*?)\s*$/);
     const attrs={};if(m){(m[3]||"").replace(/(\w+)="([^"]*)"/g,(a,k,v)=>{attrs[k]=v;return a;});}
     if(m){let buf=[],j=i+1;while(j<lines.length&&lines[j].trim()!=="```"){buf.push(lines[j]);j++;}const latex=buf.join("\n").trim();
-      if(latex){const x=m[1]?+m[1]:120,y=m[2]?+m[2]:nextY;const note=attrs.note||null;const card_id=attrs.id||null;const parents=attrs.parent?attrs.parent.split(",").map(s=>s.trim()).filter(Boolean):[];const op={id:oid++,kind:"write",latex,x,y,note,card_id,parents,rant:inRant};o.push(op);segs.push({id:sid++,kind:"latex",text:latex,latex,spoken:latex.replace("="," equals "),op_index:op.id,ops_up_to:o.length,note,rant:inRant});if(!m[1])nextY=y+120;}
+      if(latex){const x=m[1]?+m[1]:120,y=m[2]?+m[2]:nextY;const note=attrs.note||null;const card_id=attrs.id||null;const parents=attrs.parent?attrs.parent.split(",").map(s=>s.trim()).filter(Boolean):[];const op={id:oid++,kind:"write",latex,x,y,note,card_id,parents,rant:inRant};o.push(op);segs.push({id:sid++,kind:"latex",text:latex,latex,spoken:verbalise(latex),op_index:op.id,ops_up_to:o.length,note,rant:inRant});if(!m[1])nextY=y+120;}
       i=j+1;continue;}
     if(line.trim()){segs.push({id:sid++,kind:"narration",text:line.trim(),spoken:line.trim(),ops_up_to:o.length,rant:inRant});}
     i++;}
