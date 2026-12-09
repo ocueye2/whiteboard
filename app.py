@@ -52,10 +52,40 @@ x = 5
 
 <!-- CLEAR -->
 
-Now a fresh board.
+Now let's solve one equation two different ways.
 
-```latex
-\\frac{1}{2} + \\frac{1}{2} = 1
+```latex @800,80 id="root" note="Two ways to solve this one"
+2x + 6 = 14
+```
+
+First, subtract 6 from both sides.
+
+```latex @300,220 id="a1" parent="root" note="Subtract 6 from both sides"
+2x = 8
+```
+
+Divide by 2.
+
+```latex @300,360 id="a2" parent="a1" note="Divide by 2"
+x = 4
+```
+
+Or divide everything by 2 first.
+
+```latex @1300,220 id="b1" parent="root" note="Divide everything by 2 first"
+x + 3 = 7
+```
+
+Subtract 3.
+
+```latex @1300,360 id="b2" parent="b1" note="Subtract 3"
+x = 4
+```
+
+Both ways land on the same answer.
+
+```latex @800,520 id="merge" parent="a2,b2" note="Both paths agree — x is 4"
+x = 4
 ```
 """
 
