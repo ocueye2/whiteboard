@@ -95,6 +95,30 @@ x = 5
 ```
 ```
 
+### 2d. `<!-- RANT -->` marks an off-topic aside the viewer can skip
+
+Wrap a short tangent in `<!-- RANT -->` ... `<!-- /RANT -->` (each on
+its own line). The player marks these segments with a violet tick on
+the scrub bar and a "Rant" badge in the transcript, and a **Skip
+rants** checkbox in the player skips them during playback. Clicking a
+rant in the transcript still plays it — skipping only affects
+automatic advance.
+
+```markdown
+<!-- RANT -->
+Quick detour — the equals sign is only about 500 years old. A Welsh
+mathematician named Robert Recorde invented it in 1557 because he was
+tired of writing out the words "is equal to" over and over.
+<!-- /RANT -->
+```
+
+Keep rants short (1–3 sentences), genuinely interesting, and at most a
+small tangent from the topic — something that keeps the viewer
+entertained, not a second lesson. Never put an essential step or an
+equation inside a rant: a `latex` block inside a rant is skipped with
+it, and the viewer may never see it. Don't nest rants, and always
+close them.
+
 ### 3. `<!-- CLEAR -->` clears the board
 
 On its own line, exactly like that. Use it only when the board is full
@@ -115,6 +139,7 @@ or the topic changes. Transcript and speech history are kept.
 - Don't rewrite the whole file.
 - Don't put two equations in one `latex` block — only the first is drawn.
 - Don't put narration inside a `latex` block.
+- Don't put essential steps or equations inside a rant — they get skipped with it.
 - Don't invent other commands. There are no others in v1: no move,
   no delete-one, no edit-one. To correct an equation, append the
   corrected one below it, or `CLEAR` and re-write.
@@ -166,6 +191,9 @@ calls/hour/key). No OAuth, no login — local / tunnel only.
   (or `"parent": "a,b"` to merge) links it into the git tree.
 - `board_clear` — `{"confirm": true}`. Appends `<!-- CLEAR -->`.
   Without `confirm: true` it refuses.
+
+Rants are written into `board.md` directly (see §2d) — there is no MCP
+tool for narration, so `board_write_latex` cannot add one.
 
 Config (Gemini / Claude / any MCP client):
 

@@ -127,6 +127,54 @@ b = 2
     assert r2["ops"][0]["parents"] == ["later"] and not r2["errors"]
 
 
+def test_rant_marked_segments_skippable():
+    md = """Solve this.
+
+<!-- RANT -->
+Fun detour — the equals sign is only 500 years old.
+<!-- /RANT -->
+
+Back to work.
+"""
+    r = parse(md)
+    assert [s["rant"] for s in r["segments"]] == [False, True, False]
+    assert [s["kind"] for s in r["segments"]] == ["narration"] * 3
+    assert not r["errors"]  # markers themselves are not segments
+    # ops_up_to is unaffected: a rant adds no board op
+    assert [s["ops_up_to"] for s in r["segments"]] == [0, 0, 0]
+
+
+def test_rant_latex_flagged_and_skipped_with_rant():
+    md = """<!-- RANT -->
+A tangent with an equation.
+
+```latex
+x = 1
+```
+<!-- /RANT -->
+"""
+    r = parse(md)
+    assert r["ops"][0]["rant"] is True
+    assert r["segments"][1]["rant"] is True  # the latex segment
+    assert any("RANT" in e["message"] for e in r["errors"])
+    # replay still carries the flag so the client can hide the card
+    assert replay(r["ops"])[0]["rant"] is True
+
+
+def test_rant_unclosed_nested_and_stray_end():
+    r = parse("Start.\n\n<!-- RANT -->\nNever closed.\n")
+    assert r["segments"][-1]["rant"] is True
+    assert any("unclosed" in e["message"] for e in r["errors"])
+    r2 = parse("<!-- RANT -->\n<!-- RANT -->\nDouble.\n<!-- /RANT -->\n")
+    assert any("nested" in e["message"] for e in r2["errors"])
+    r3 = parse("<!-- /RANT -->\nStray end.\n")
+    assert any("without a matching" in e["message"] for e in r3["errors"])
+    assert r3["segments"][0]["rant"] is False
+    # a paragraph right before a rant marker does not swallow the marker
+    r4 = parse("One line.\n<!-- RANT -->\nAside.\n<!-- /RANT -->\n")
+    assert [s["rant"] for s in r4["segments"]] == [False, True]
+
+
 def test_tree_dangling_parent_and_duplicate_id():
     r = parse('''```latex id="d" parent="nope"
 y = 1

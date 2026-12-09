@@ -40,6 +40,10 @@ Subtract 5 from both sides.
 2x = 10
 ```
 
+<!-- RANT -->
+Quick detour — the equals sign is only about 500 years old. A Welsh mathematician named Robert Recorde invented it in 1557 because he was tired of writing out the words "is equal to" over and over.
+<!-- /RANT -->
+
 So x is 5.
 
 ```latex @120,320 id="answer" parent="subtract"

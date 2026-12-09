@@ -21,6 +21,8 @@ MAX_OPS = 500
 MAX_NOTE_CHARS = 200
 
 _CLEAR_RE = re.compile(r"^\s*<!--\s*CLEAR\s*-->\s*$")
+_RANT_START_RE = re.compile(r"^\s*<!--\s*RANT\s*-->\s*$")
+_RANT_END_RE = re.compile(r"^\s*<!--\s*(?:/RANT|END\s+RANT)\s*-->\s*$")
 _FENCE_RE = re.compile(r"^```(\w*)\s*(?:@(-?\d+)\s*,\s*(-?\d+))?\s*(.*?)\s*$")
 _ATTR_RE = re.compile(r'(\w+)="([^"]*)"')
 _ID_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
@@ -50,6 +52,7 @@ def parse(content: str) -> dict:
     seg_id = 0
     op_id = 0
     next_x, next_y = DEFAULT_X, DEFAULT_Y
+    in_rant = False
     i = 0
     n = len(lines)
 
@@ -59,9 +62,11 @@ def parse(content: str) -> dict:
         # ops_up_to: how many board ops have happened by this point in the
         # file. The board only shows work up to the segment being spoken
         # (progressive reveal), so a segment knows its own board state.
+        # rant: True when the segment sits between <!-- RANT --> markers —
+        # an off-topic aside the viewer can skip with the UI checkbox.
         seg = {"id": seg_id, "kind": kind, "text": text,
                "latex": latex, "op_index": op_index, "note": note,
-               "ops_up_to": len(ops)}
+               "ops_up_to": len(ops), "rant": in_rant}
         seg_id += 1
         segments.append(seg)
         return seg
@@ -78,6 +83,18 @@ def parse(content: str) -> dict:
 
     while i < n:
         line = lines[i]
+        if _RANT_START_RE.match(line):
+            if in_rant:
+                errors.append({"line": i + 1, "message": "nested <!-- RANT --> — a rant is already open"})
+            in_rant = True
+            i += 1
+            continue
+        if _RANT_END_RE.match(line):
+            if not in_rant:
+                errors.append({"line": i + 1, "message": "<!-- /RANT --> without a matching <!-- RANT -->"})
+            in_rant = False
+            i += 1
+            continue
         if _CLEAR_RE.match(line):
             add_op("clear")
             next_x, next_y = DEFAULT_X, DEFAULT_Y
@@ -137,8 +154,11 @@ def parse(content: str) -> dict:
                     latex = first
                     px = x if x is not None else next_x
                     py = y if y is not None else next_y
+                    if in_rant:
+                        errors.append({"line": i + 1, "message": "latex inside a RANT section — it will be skipped with the rant; keep essential steps outside rants"})
                     op = add_op("write", latex=latex, x=px, y=py, note=note,
-                                card_id=card_id, parents=parents, line=i + 1)
+                                card_id=card_id, parents=parents, line=i + 1,
+                                rant=in_rant)
                     if op is not None:
                         add_segment("latex", latex, latex=latex, op_index=op["id"], note=note)
                     if x is None:
@@ -149,8 +169,11 @@ def parse(content: str) -> dict:
                     # Clamp to board so a bad @x,y cannot place a card off-screen.
                     px = max(0, min(BOARD_W - 40, px))
                     py = max(0, min(BOARD_H - 40, py))
+                    if in_rant:
+                        errors.append({"line": i + 1, "message": "latex inside a RANT section — it will be skipped with the rant; keep essential steps outside rants"})
                     op = add_op("write", latex=latex, x=px, y=py, note=note,
-                                card_id=card_id, parents=parents, line=i + 1)
+                                card_id=card_id, parents=parents, line=i + 1,
+                                rant=in_rant)
                     if op is not None:
                         add_segment("latex", latex, latex=latex, op_index=op["id"], note=note)
                     if x is None:
@@ -181,7 +204,8 @@ def parse(content: str) -> dict:
             para: list[str] = [line.strip()]
             i += 1
             while i < n and lines[i].strip() and not _FENCE_RE.match(lines[i]) \
-                    and not _CLEAR_RE.match(lines[i]) and not _HEADING_RE.match(lines[i]):
+                    and not _CLEAR_RE.match(lines[i]) and not _HEADING_RE.match(lines[i]) \
+                    and not _RANT_START_RE.match(lines[i]) and not _RANT_END_RE.match(lines[i]):
                 para.append(lines[i].strip())
                 i += 1
             text = _strip_inline_math(" ".join(para))
@@ -189,6 +213,9 @@ def parse(content: str) -> dict:
                 add_segment("narration", s)
             continue
         i += 1
+
+    if in_rant:
+        errors.append({"line": None, "message": "unclosed <!-- RANT --> — the rest of the file is a rant"})
 
     # Post-pass: card ids must be unique (first wins), parents must exist.
     # A parent may be defined later in the file, so this runs after the
@@ -235,5 +262,6 @@ def replay(ops: list[dict], up_to: int | None = None) -> list[dict]:
             cards.append({"id": op["id"], "latex": op["latex"],
                           "x": op["x"], "y": op["y"], "note": op.get("note"),
                           "card_id": op.get("card_id"),
-                          "parents": list(op.get("parents") or [])})
+                          "parents": list(op.get("parents") or []),
+                          "rant": bool(op.get("rant"))})
     return cards

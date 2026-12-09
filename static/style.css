@@ -51,6 +51,12 @@ header .tagline{color:var(--muted);font-size:13px}
 #scrubMarks{position:absolute;left:0;right:0;top:0;height:100%;pointer-events:none}
 .clearMark{position:absolute;top:-1px;width:4px;height:20px;background:#e8a33d;border-radius:2px;pointer-events:auto;cursor:pointer;border:0;padding:0}
 .clearMark:hover{background:#ffc95e}
+/* Rants: off-topic asides the viewer can skip. Violet marks them on the
+   scrub bar; the transcript gets a small badge and a purple tint. */
+.rantMark{position:absolute;top:-1px;width:4px;height:20px;background:#a78bfa;border-radius:2px;pointer-events:auto;cursor:pointer;border:0;padding:0}
+.rantMark:hover{background:#c4b5fd}
+.seg.rant{border-left:3px solid #a78bfa}
+.rantBadge{font-size:11px;color:#c4b5fd;border:1px solid #7a5fd0;border-radius:4px;padding:0 4px;margin-right:6px;vertical-align:middle}
 .clearDiv{color:#e8a33d;font-size:12px;text-align:center;padding:4px 0;border-top:1px dashed #e8a33d;border-bottom:1px dashed #e8a33d;margin:6px 0}
 
 .card.has-note{padding-right:30px}

@@ -17,6 +17,14 @@ let rate = parseFloat(localStorage.getItem("amb_rate") || "1");
 let boardOpLimit = null;
 let sessionCleared = false;
 let followSpeech = true; // only show work when the AI talks about it; reveal up to the current segment, keep it until CLEAR
+let skipRants = localStorage.getItem("wb_skip_rants") === "1";
+// Skip-rants: automatic advance jumps over rant segments; a manual jump
+// (transcript / scrub / Rewind / Next) still plays whatever was clicked.
+function nextPlayable(i) {
+  if (!skipRants) return i;
+  while (i < data.segments.length && data.segments[i].rant) i++;
+  return i;
+}
 let speakToken = 0, fallbackTimer = null, voicesLoaded = false;
 const $ = id => document.getElementById(id);
 const synth = window.speechSynthesis || null;
@@ -68,6 +76,22 @@ function renderClearMarks() {
     m.title = "Board cleared here — segment " + (i + 1);
     m.setAttribute("aria-label", "Board cleared at segment " + (i + 1));
     m.onclick = () => jumpTo(i);
+    wrap.appendChild(m);
+  });
+}
+function renderRantMarks() {
+  // Violet ticks on the scrub bar at each rant segment. Appends after
+  // renderClearMarks cleared the container — do not clear here.
+  const wrap = $("scrubMarks"); if (!wrap) return;
+  const n = data.segments.length; if (n < 2) return;
+  data.segments.forEach(s => {
+    if (!s.rant) return;
+    const m = document.createElement("button");
+    m.className = "rantMark"; m.type = "button";
+    m.style.left = (s.id / (n - 1) * 100) + "%";
+    m.title = "Rant — segment " + (s.id + 1) + " (click to jump there)";
+    m.setAttribute("aria-label", "Rant at segment " + (s.id + 1));
+    m.onclick = () => jumpTo(s.id);
     wrap.appendChild(m);
   });
 }
@@ -148,6 +172,12 @@ function render() {
     d.className = "seg " + s.kind; d.dataset.id = s.id;
     if (s.kind === "latex") { try { katex.render(s.latex, d, {throwOnError: false}); } catch (e) { d.textContent = s.latex; } }
     else d.textContent = s.text;
+    if (s.rant) {
+      d.classList.add("rant");
+      const badge = document.createElement("span");
+      badge.className = "rantBadge"; badge.textContent = "Rant";
+      d.prepend(badge);
+    }
     if (s.note) {
       d.title = s.note;
       const nt = document.createElement("div");
@@ -161,6 +191,7 @@ function render() {
   $("updated").textContent = data.mtime ? new Date(data.mtime * 1000).toLocaleTimeString() : "—";
   $("scrub").max = Math.max(0, data.segments.length - 1);
   renderClearMarks();
+  renderRantMarks();
   updatePlayerUI();
 }
 
@@ -169,6 +200,9 @@ function replayCards(upTo, ignoreClear) {
   for (const op of data.ops) { if (n >= upTo) break; n++;
     if (op.kind === "clear") { if (!ignoreClear) cards.length = 0; }
     else if (op.kind === "write") {
+      // A rant's equation is skipped with the rant — but only while
+      // following speech; Show-all mode shows everything.
+      if (skipRants && followSpeech && op.rant) continue;
       let cy = op.y;
       // In show-all mode pre-clear cards share positions with post-clear ones; nudge down until the spot is free.
       if (ignoreClear) { while (cards.some(c => c.x === op.x && c.y === cy)) cy += 120; }
@@ -302,7 +336,8 @@ function speakCurrent() {
 }
 
 function advance() {
-  if (idx < data.segments.length - 1) { idx++; speakCurrent(); }
+  const n = nextPlayable(idx + 1);
+  if (n < data.segments.length) { idx = n; speakCurrent(); }
   else { playing = false; isPaused = false; updatePlayerUI(); setTtsStatus("Finished."); }
 }
 
@@ -313,6 +348,8 @@ function play() {
     if (synth) synth.resume();
     isPaused = false; playing = true; updatePlayerUI(); return;
   }
+  idx = nextPlayable(idx);
+  if (idx >= data.segments.length) { playing = false; updatePlayerUI(); setTtsStatus("Finished."); return; }
   playing = true; isPaused = false; speakCurrent();
 }
 function pauseTTS() {
@@ -349,6 +386,15 @@ $("nextBtn").onclick = () => jumpTo(idx + 1);
 $("replayBtn").onclick = () => { const w = playing; if (w) { isPaused = false; speakCurrent(); } else updatePlayerUI(); };
 $("stopBtn").onclick = stopAll;
 $("ccBtn").onclick = () => { captionsOn = !captionsOn; localStorage.setItem("amb_cc", captionsOn ? "1" : "0"); updatePlayerUI(); };
+const skipBox = $("skipRants");
+if (skipBox) {
+  skipBox.checked = skipRants;
+  skipBox.onchange = e => {
+    skipRants = e.target.checked;
+    localStorage.setItem("wb_skip_rants", skipRants ? "1" : "0");
+    updatePlayerUI(); // board may gain/lose rant cards; position stays put
+  };
+}
 const engineSel = $("engineSel");
 if (engineSel) engineSel.onchange = e => { ttsEngine = e.target.value; populateVoices(); if (playing) speakCurrent(); };
 $("voiceSel").onchange = e => {
