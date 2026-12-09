@@ -1,4 +1,4 @@
-/* AI Math Board viewer: board + transcript + TTS segment player.
+/* Whiteboard viewer: board + transcript + TTS segment player.
    TTS is browser SpeechSynthesis, chunked by segment. There is no true
    seek in SpeechSynthesis, so rewind / scrub are segment-level:
    cancel the current utterance and speak the target segment from its start.
@@ -21,6 +21,14 @@ let zoom = 1, panX = 0, panY = 0;
 let speakToken = 0, fallbackTimer = null, voicesLoaded = false;
 const $ = id => document.getElementById(id);
 const synth = window.speechSynthesis || null;
+const KOKORO_VOICES = [
+  ["af_heart", "Heart — female, US"], ["af_bella", "Bella — female, US"],
+  ["af_sarah", "Sarah — female, US"], ["af_nicole", "Nicole — female, US"],
+  ["am_adam", "Adam — male, US"], ["am_michael", "Michael — male, US"],
+  ["bf_emma", "Emma — female, British"], ["bm_george", "George — male, British"],
+];
+let kokoroVoice = localStorage.getItem("wb_kokoro_voice") || "af_heart";
+let systemVoice = localStorage.getItem("wb_system_voice") || "";
 let ttsEngine = "auto"; // "speech" | "kokoro" | "auto"
 let kokoroTts = null, kokoroLoading = null, kokoroAudio = null;
 const kokoroCache = new Map(); // spoken text -> blob URL
@@ -37,6 +45,32 @@ function visibleCards() {
   return replayCards(upTo);
 }
 
+function clearIndices() {
+  // A CLEAR op has no segment of its own. The first segment after it
+  // (first segment whose ops_up_to passes the clear op) is where the
+  // board empties, so that segment index is the marker position.
+  const out = [];
+  data.ops.forEach((op, k) => {
+    if (op.kind !== "clear") return;
+    const segIdx = data.segments.findIndex(s => s.ops_up_to > k);
+    if (segIdx > 0 && !out.includes(segIdx)) out.push(segIdx);
+  });
+  return out;
+}
+function renderClearMarks() {
+  const wrap = $("scrubMarks"); if (!wrap) return;
+  wrap.innerHTML = "";
+  const n = data.segments.length; if (n < 2) return;
+  clearIndices().forEach(i => {
+    const m = document.createElement("button");
+    m.className = "clearMark"; m.type = "button";
+    m.style.left = (i / (n - 1) * 100) + "%";
+    m.title = "Board cleared here — segment " + (i + 1);
+    m.setAttribute("aria-label", "Board cleared at segment " + (i + 1));
+    m.onclick = () => jumpTo(i);
+    wrap.appendChild(m);
+  });
+}
 function renderBoard() {
   const board = $("board");
   board.innerHTML = "";
@@ -57,7 +91,13 @@ function renderBoard() {
 function render() {
   renderBoard();
   const tr = $("transcript"); tr.innerHTML = "";
+  const clears = new Set(clearIndices());
   data.segments.forEach(s => {
+    if (clears.has(s.id)) {
+      const div = document.createElement("div");
+      div.className = "clearDiv"; div.textContent = "— Board cleared —";
+      tr.appendChild(div);
+    }
     const d = document.createElement("div");
     d.className = "seg " + s.kind; d.dataset.id = s.id;
     if (s.kind === "latex") { try { katex.render(s.latex, d, {throwOnError: false}); } catch (e) { d.textContent = s.latex; } }
@@ -68,6 +108,7 @@ function render() {
   $("errors").textContent = (data.errors || []).map(e => e.message).join(" • ");
   $("updated").textContent = data.mtime ? new Date(data.mtime * 1000).toLocaleTimeString() : "—";
   $("scrub").max = Math.max(0, data.segments.length - 1);
+  renderClearMarks();
   updatePlayerUI();
 }
 
@@ -114,8 +155,7 @@ function doSpeak(text, token) {
   if (token !== speakToken || !playing) return;
   const u = new SpeechSynthesisUtterance(text);
   u.rate = rate;
-  const v = $("voiceSel").value;
-  if (v && synth.getVoices) { const voice = synth.getVoices().find(x => x.name === v); if (voice) u.voice = voice; }
+  if (systemVoice && synth.getVoices) { const voice = synth.getVoices().find(x => x.name === systemVoice); if (voice) u.voice = voice; }
   u.onend = () => { if (token === speakToken && playing) advance(); };
   u.onerror = (e) => {
     if (token !== speakToken) return;
@@ -143,7 +183,7 @@ async function ensureKokoro() {
     const { KokoroTTS } = await import("https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/+esm");
     const tts = await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", {device: "wasm", dtype: "q8"});
     kokoroTts = tts;
-    setTtsStatus("Kokoro voice ready (af_heart).");
+    setTtsStatus("Kokoro voice ready (" + kokoroVoice + ").");
     return tts;
   })();
   try { return await kokoroLoading; }
@@ -157,12 +197,13 @@ async function speakWithKokoro(text, token) {
   try {
     const tts = await ensureKokoro();
     if (token !== speakToken || !playing) return;
-    let url = kokoroCache.get(text);
+    const cacheKey = kokoroVoice + ":" + text;
+    let url = kokoroCache.get(cacheKey);
     if (!url) {
-      const audio = await tts.generate(text, {voice: "af_heart"});
+      const audio = await tts.generate(text, {voice: kokoroVoice});
       const blob = await audio.toBlob();
       url = URL.createObjectURL(blob);
-      kokoroCache.set(text, url);
+      kokoroCache.set(cacheKey, url);
     }
     if (token !== speakToken || !playing) return;
     if (kokoroAudio) { kokoroAudio.pause(); kokoroAudio = null; }
@@ -172,7 +213,7 @@ async function speakWithKokoro(text, token) {
     el.onended = () => { if (token === speakToken && playing) advance(); };
     el.onerror = () => { setTtsStatus("Kokoro audio failed to play."); if (token === speakToken && playing) advance(); };
     await el.play();
-    setTtsStatus("Speaking with Kokoro (in-browser voice).");
+    setTtsStatus("Speaking with Kokoro — " + kokoroVoice + ".");
   } catch (e) {
     if (token === speakToken && playing) advance();
   }
@@ -251,7 +292,14 @@ $("replayBtn").onclick = () => { const w = playing; if (w) { isPaused = false; s
 $("stopBtn").onclick = stopAll;
 $("ccBtn").onclick = () => { captionsOn = !captionsOn; localStorage.setItem("amb_cc", captionsOn ? "1" : "0"); updatePlayerUI(); };
 const engineSel = $("engineSel");
-if (engineSel) engineSel.onchange = e => { ttsEngine = e.target.value; if (playing) speakCurrent(); };
+if (engineSel) engineSel.onchange = e => { ttsEngine = e.target.value; populateVoices(); if (playing) speakCurrent(); };
+$("voiceSel").onchange = e => {
+  const v = e.target.value;
+  if (v.startsWith("kokoro:")) { kokoroVoice = v.slice(7); localStorage.setItem("wb_kokoro_voice", kokoroVoice); }
+  else if (v.startsWith("system:")) { systemVoice = v.slice(7); localStorage.setItem("wb_system_voice", systemVoice); }
+  else systemVoice = "";
+  if (playing) speakCurrent();
+};
 $("rateSel").value = String(rate);
 $("rateSel").onchange = e => { rate = parseFloat(e.target.value); localStorage.setItem("amb_rate", String(rate)); };
 $("scrub").oninput = e => jumpTo(+e.target.value);
@@ -261,19 +309,45 @@ document.addEventListener("keydown", e => {
   if (e.key === "ArrowLeft") jumpTo(idx - 1);
   if (e.key === "ArrowRight") jumpTo(idx + 1);
 });
-function fillVoices() {
-  const sel = $("voiceSel"); if (!sel) return; const cur = sel.value;
-  sel.innerHTML = '<option value="">System default</option>';
-  const voices = synth ? synth.getVoices() : [];
-  voicesLoaded = voices.length > 0;
-  voices.forEach(v => { const o = document.createElement("option"); o.value = v.name; o.textContent = `${v.name} (${v.lang})`; sel.appendChild(o); });
-  sel.value = cur;
-  if (!synth) setTtsStatus("TTS not supported in this browser.");
-  else if (voices.length) setTtsStatus(voices.length + " voices available.");
-  else setTtsStatus("Loading voices…");
+function effectiveEngine() {
+  if (ttsEngine !== "auto") return ttsEngine;
+  return speechAvailable() ? "speech" : "kokoro";
 }
-if (synth) { fillVoices(); synth.onvoiceschanged = () => { voicesLoaded = true; fillVoices(); }; }
-else setTtsStatus("TTS not supported in this browser.");
+function populateVoices() {
+  // One Voice picker, but its options depend on the engine: system
+  // voices for System, Kokoro voices for Kokoro. Previously the picker
+  // only ever listed system voices, so in Zen (0 system voices) there
+  // was nothing to change — and Kokoro was hardcoded to af_heart.
+  const sel = $("voiceSel"); if (!sel) return;
+  const eng = effectiveEngine();
+  sel.innerHTML = "";
+  if (eng === "kokoro") {
+    KOKORO_VOICES.forEach(([id, label]) => {
+      const o = document.createElement("option");
+      o.value = "kokoro:" + id; o.textContent = label + (id === "af_heart" ? " (default)" : "");
+      sel.appendChild(o);
+    });
+    sel.value = "kokoro:" + kokoroVoice;
+    setTtsStatus(KOKORO_VOICES.length + " Kokoro voices available.");
+  } else {
+    const o0 = document.createElement("option");
+    o0.value = ""; o0.textContent = "System default"; sel.appendChild(o0);
+    const voices = synth ? synth.getVoices() : [];
+    voicesLoaded = voices.length > 0;
+    voices.forEach(v => {
+      const o = document.createElement("option");
+      o.value = "system:" + v.name; o.textContent = `${v.name} (${v.lang})`;
+      sel.appendChild(o);
+    });
+    sel.value = systemVoice ? "system:" + systemVoice : "";
+    if (!synth) setTtsStatus("TTS not supported in this browser.");
+    else if (voices.length) setTtsStatus(voices.length + " voices available.");
+    else setTtsStatus("Loading voices…");
+  }
+}
+function fillVoices() { populateVoices(); }
+if (synth) { fillVoices(); synth.onvoiceschanged = () => { voicesLoaded = true; populateVoices(); }; }
+else populateVoices();
 // Board pan / zoom
 let drag = null;
 $("boardWrap").addEventListener("pointerdown", e => { if (e.target.id === "board" || e.target.id === "boardWrap") drag = {x: e.clientX - panX, y: e.clientY - panY}; });

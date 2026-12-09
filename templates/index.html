@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AI Math Board</title>
+<title>Whiteboard</title>
 <link rel="stylesheet" href="/static/vendor/katex.min.css">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <header>
-  <h1>AI Math Board</h1>
+  <h1>Whiteboard</h1><span class="tagline">A board an AI can write on and talk you through</span>
   <span id="status">board.md • <span id="updated">—</span> • <span id="watch">● watching</span></span>
   <span class="spacer"></span>
   <button id="clearBtn" title="Clear the board (session view only)">Clear board</button>
@@ -40,7 +40,7 @@
 
 <footer id="player">
   <div id="captionBar" aria-live="polite"><span id="captionText">Press Play to hear the lesson.</span></div>
-  <input id="scrub" type="range" min="0" max="0" value="0" step="1" aria-label="Scrub through the lesson">
+  <div id="scrubWrap"><input id="scrub" type="range" min="0" max="0" value="0" step="1" aria-label="Scrub through the lesson"><div id="scrubMarks" aria-hidden="true"></div></div>
   <div id="scrubLabel"><span id="segLabel">0 / 0</span><span id="estLabel"></span></div>
   <div id="controls">
     <button id="rewindBtn" title="Rewind one segment">⏮ Rewind</button>

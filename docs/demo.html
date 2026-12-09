@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AI Math Board — Pages test demo</title>
+<title>Whiteboard — Pages test demo</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
 <style>
 body{margin:0;background:#0f1420;color:#e8ecf4;font-family:system-ui,sans-serif;height:100vh;display:flex;flex-direction:column}
@@ -21,11 +21,14 @@ main{flex:1;display:grid;grid-template-columns:65% 35%;min-height:0}
 #scrub{width:100%;accent-color:#5ec8a6;margin:10px 0 2px}
 #controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center}
 #ttsStatus{color:#9aa7bd;font-size:13px}
+#scrubWrap{position:relative}#scrubMarks{position:absolute;left:0;right:0;top:0;height:100%;pointer-events:none}
+.clearMark{position:absolute;top:-1px;width:4px;height:20px;background:#e8a33d;border-radius:2px;pointer-events:auto;cursor:pointer;border:0;padding:0}
+.clearDiv{color:#e8a33d;font-size:12px;text-align:center;padding:4px 0;border-top:1px dashed #e8a33d;border-bottom:1px dashed #e8a33d;margin:6px 0}
 </style>
 </head>
 <body>
-<header><h1 style="font-size:18px;margin:0">AI Math Board — Pages test</h1>
-<span id="testNote" style="color:#9aa7bd;font-size:13px">Static demo of the same TTS player + progressive reveal as the Flask app. No server.</span>
+<header><h1 style="font-size:18px;margin:0">Whiteboard — Pages test</h1>
+<span id="testNote" style="color:#9aa7bd;font-size:13px">A board an AI can write on and talk you through. Static demo, no server.</span>
 <button id="uploadBtn">⬆ Upload .md / .txt</button><input id="fileInput" type="file" accept=".md,.markdown,.txt" hidden>
 <span id="uploadMsg"></span></header>
 <main>
@@ -34,12 +37,12 @@ main{flex:1;display:grid;grid-template-columns:65% 35%;min-height:0}
 </main>
 <footer id="player">
 <div id="captionBar"><span id="captionText">Press Play to hear the lesson.</span></div>
-<input id="scrub" type="range" min="0" max="0" value="0" step="1" aria-label="Scrub">
+<div id="scrubWrap"><input id="scrub" type="range" min="0" max="0" value="0" step="1" aria-label="Scrub"><div id="scrubMarks" aria-hidden="true"></div></div>
 <div><span id="segLabel">0 / 0</span></div>
 <div id="controls">
 <button id="rewindBtn">⏮ Rewind</button><button id="playBtn">▶ Play</button>
 <button id="nextBtn">Next ⏭</button><button id="replayBtn">↺ Replay</button><button id="stopBtn">■ Stop</button>
-<button id="ccBtn" aria-pressed="true">CC</button><span id="ttsStatus">Loading voices…</span>
+<label style="color:#9aa7bd;font-size:13px">Voice <select id="voiceSel" style="background:#24304a;color:#e8ecf4;border:1px solid #33415f;border-radius:6px;padding:5px"></select></label><button id="ccBtn" aria-pressed="true">CC</button><span id="ttsStatus">Loading voices…</span>
 </div>
 </footer>
 <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
@@ -55,23 +58,31 @@ const SAMPLE = [
  {id:4,kind:"latex",text:"2x = 10",latex:"2x = 10",spoken:"two x equals ten",op_index:1,ops_up_to:2},
  {id:5,kind:"narration",text:"So x is 5.",spoken:"So x is 5.",ops_up_to:2},
  {id:6,kind:"latex",text:"x = 5",latex:"x = 5",spoken:"x equals 5",op_index:2,ops_up_to:3},
+ {id:7,kind:"narration",text:"Now a fresh board.",spoken:"Now a fresh board.",ops_up_to:4},
+ {id:8,kind:"latex",text:"\\frac{1}{2} + \\frac{1}{2} = 1",latex:"\\frac{1}{2} + \\frac{1}{2} = 1",spoken:"one half plus one half equals one",op_index:4,ops_up_to:5},
 ];
 const OPS = [
  {id:0,kind:"write",latex:"2x + 5 = 15",x:120,y:80},
  {id:1,kind:"write",latex:"2x = 10",x:120,y:200},
  {id:2,kind:"write",latex:"x = 5",x:120,y:320},
+ {id:3,kind:"clear"},
+ {id:4,kind:"write",latex:"\\frac{1}{2} + \\frac{1}{2} = 1",x:120,y:80},
 ];
 let segments = SAMPLE.slice(), ops = OPS.slice();
 let idx=0, playing=false, isPaused=false, captionsOn=true, speakToken=0, fallbackTimer=null;
 let kokoroTts=null, kokoroLoading=null, kokoroAudio=null; const kokoroCache=new Map();
+const KOKORO_VOICES=[["af_heart","Heart — female, US"],["af_bella","Bella — female, US"],["af_sarah","Sarah — female, US"],["af_nicole","Nicole — female, US"],["am_adam","Adam — male, US"],["am_michael","Michael — male, US"],["bf_emma","Emma — female, British"],["bm_george","George — male, British"]];
+let kokoroVoice="af_heart", systemVoice="";
 const $=id=>document.getElementById(id);
 const synth=window.speechSynthesis||null;
 function replay(upTo){const c=[];for(let i=0;i<Math.min(ops.length,upTo);i++){const o=ops[i];if(o.kind==="clear")c.length=0;else c.push(o);}return c;}
 function visibleCards(){const s=segments[idx];return replay(s?s.ops_up_to:ops.length);}
 function renderBoard(){const b=$("board");b.innerHTML="";visibleCards().forEach(c=>{const el=document.createElement("div");el.className="card";el.style.left=c.x+"px";el.style.top=c.y+"px";try{katex.render(c.latex,el);}catch(e){el.textContent=c.latex;}el.onclick=()=>jumpTo(segments.find(s=>s.op_index===c.id).id);b.appendChild(el);});}
 function updateUI(){renderBoard();$("segLabel").textContent=segments.length?`${idx+1} / ${segments.length}`:"0 / 0";$("scrub").max=Math.max(0,segments.length-1);$("scrub").value=idx;document.querySelectorAll(".seg").forEach(el=>el.classList.toggle("active",+el.dataset.id===idx));document.querySelectorAll(".card").forEach(el=>{const s=segments[idx];el.classList.toggle("active",!!s&&s.op_index!==undefined&&+el.dataset.op===s.op_index);});const s=segments[idx];if(s){$("captionText").textContent=s.spoken;$("captionBar").style.display=captionsOn?"":"none";}$("playBtn").textContent=playing?"⏸ Pause":(isPaused?"▶ Resume":"▶ Play");}
-function renderTranscript(){const tr=$("transcript");tr.innerHTML="";segments.forEach(s=>{const d=document.createElement("div");d.className="seg "+s.kind;d.dataset.id=s.id;if(s.kind==="latex"){try{katex.render(s.latex,d);}catch(e){d.textContent=s.latex;}}else d.textContent=s.text;d.onclick=()=>jumpTo(s.id);tr.appendChild(d);});}
-function render(){renderBoard();renderTranscript();updateUI();}
+function clearIndices(){const out=[];ops.forEach((op,k)=>{if(op.kind!=="clear")return;const i=segments.findIndex(s=>s.ops_up_to>k);if(i>0&&!out.includes(i))out.push(i);});return out;}
+function renderClearMarks(){const w=$("scrubMarks");if(!w)return;w.innerHTML="";const n=segments.length;if(n<2)return;clearIndices().forEach(i=>{const m=document.createElement("button");m.className="clearMark";m.type="button";m.style.left=(i/(n-1)*100)+"%";m.title="Board cleared here — segment "+(i+1);m.onclick=()=>jumpTo(i);w.appendChild(m);});}
+function renderTranscript(){const tr=$("transcript");tr.innerHTML="";const clears=new Set(clearIndices());segments.forEach(s=>{if(clears.has(s.id)){const dv=document.createElement("div");dv.className="clearDiv";dv.textContent="— Board cleared —";tr.appendChild(dv);}const d=document.createElement("div");d.className="seg "+s.kind;d.dataset.id=s.id;if(s.kind==="latex"){try{katex.render(s.latex,d);}catch(e){d.textContent=s.latex;}}else d.textContent=s.text;d.onclick=()=>jumpTo(s.id);tr.appendChild(d);});}
+function render(){renderBoard();renderTranscript();renderClearMarks();updateUI();}
 function clearFallback(){if(fallbackTimer){clearTimeout(fallbackTimer);fallbackTimer=null;}}
 async function ensureKokoro(){
   if(kokoroTts) return kokoroTts; if(kokoroLoading) return kokoroLoading;
@@ -81,19 +92,20 @@ async function ensureKokoro(){
 }
 async function speakKokoro(text,token){
   try{const tts=await ensureKokoro();if(token!==speakToken||!playing)return;
-    let url=kokoroCache.get(text);
-    if(!url){const a=await tts.generate(text,{voice:"af_heart"});const b=await a.toBlob();url=URL.createObjectURL(b);kokoroCache.set(text,url);}
+    const key=kokoroVoice+":"+text; let url=kokoroCache.get(key);
+    if(!url){const a=await tts.generate(text,{voice:kokoroVoice});const b=await a.toBlob();url=URL.createObjectURL(b);kokoroCache.set(key,url);}
     if(token!==speakToken||!playing)return;
     if(kokoroAudio)kokoroAudio.pause();
     const el=new Audio(url);kokoroAudio=el;
     el.onended=()=>{if(token===speakToken&&playing)advance();};
     el.onerror=()=>{if(token===speakToken&&playing)advance();};
-    await el.play();$("ttsStatus").textContent="Speaking with Kokoro (in-browser voice).";
+    await el.play();$("ttsStatus").textContent="Speaking with Kokoro — "+kokoroVoice+".";
   }catch(e){$("ttsStatus").textContent="Kokoro failed: "+e.message;if(token===speakToken&&playing)advance();}
 }
 function doSpeak(text,token){
   if(token!==speakToken||!playing)return;
   const u=new SpeechSynthesisUtterance(text);u.rate=1;
+  if(systemVoice){const v=synth.getVoices().find(x=>x.name===systemVoice);if(v)u.voice=v;}
   u.onend=()=>{if(token===speakToken&&playing)advance();};
   u.onerror=e=>{if(token!==speakToken)return;$("ttsStatus").textContent="TTS error: "+(e.error||"unknown");if(playing)advance();};
   try{synth.speak(u);$("ttsStatus").textContent="Speaking… "+synth.getVoices().length+" voices available";}catch(e){$("ttsStatus").textContent="TTS failed: "+e.message;}
@@ -115,7 +127,14 @@ $("replayBtn").onclick=()=>{if(playing)speakCurrent();else updateUI();};
 $("stopBtn").onclick=stopAll;
 $("ccBtn").onclick=()=>{captionsOn=!captionsOn;$("ccBtn").setAttribute("aria-pressed",String(captionsOn));updateUI();};
 $("scrub").oninput=e=>jumpTo(+e.target.value);
-if(synth){const fill=()=>{$("ttsStatus").textContent=synth.getVoices().length+" voices available.";};fill();synth.onvoiceschanged=fill;}else $("ttsStatus").textContent="TTS not supported in this browser.";
+function populateVoices(){const sel=$("voiceSel");if(!sel)return;sel.innerHTML="";const voices=synth?synth.getVoices():[];
+  if(voices.length){const o0=document.createElement("option");o0.value="";o0.textContent="System default";sel.appendChild(o0);
+    voices.forEach(v=>{const o=document.createElement("option");o.value="system:"+v.name;o.textContent=v.name+" ("+v.lang+")";sel.appendChild(o);});
+    $("ttsStatus").textContent=voices.length+" voices available.";}
+  else{KOKORO_VOICES.forEach(([id,label])=>{const o=document.createElement("option");o.value="kokoro:"+id;o.textContent=label+(id==="af_heart"?" (default)":"");sel.appendChild(o);});
+    sel.value="kokoro:"+kokoroVoice;$("ttsStatus").textContent=KOKORO_VOICES.length+" Kokoro voices available.";}}
+$("voiceSel").onchange=e=>{const v=e.target.value;if(v.startsWith("kokoro:"))kokoroVoice=v.slice(7);else if(v.startsWith("system:"))systemVoice=v.slice(7);else systemVoice="";if(playing)speakCurrent();};
+if(synth){populateVoices();synth.onvoiceschanged=populateVoices;}else populateVoices();
 // Upload: parse .md/.txt locally (same rules as parser.py, simplified)
 function parseFile(text){
   const lines=text.splitlines?text.split("\n"):text.split("\n");let segs=[],o=[],sid=0,oid=0,nextY=80;

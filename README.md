@@ -54,6 +54,12 @@ The board only shows work when the AI talks about it. A card appears when its se
 - **Scrub bar, like a video** — drag or click to jump to any segment. Segment-based in v1 (browser speech has no true timestamps, so there is no 0:42 to seek to); the bar shows `segment k / N` and an estimated duration per segment. Scrubbing back past a `CLEAR` re-shows the pre-clear board.
 - Speed 0.5×–2×, voice picker, auto-speak off by default.
 
+## Voices, clear markers (v0.1.3)
+
+- Voice picker now actually changes the voice: system voices when the System engine is used, and 8 Kokoro voices (Heart, Bella, Sarah, Nicole, Adam, Michael, Emma, George) when Kokoro is used. Kokoro was previously hardcoded to Heart.
+- Playbar: amber ticks mark every segment where the board is cleared (`<!-- CLEAR -->`), clickable to jump there; the transcript shows a "— Board cleared —" divider at the same point.
+- Page header is now Whiteboard, with the tagline "A board an AI can write on and talk you through".
+
 ## TTS in Zen / Firefox (v0.1.2)
 
 Zen (Firefox on Linux) has no system voices — `speechSynthesis` is empty there, so the player used to say "TTS not supported". Now it falls back to **Kokoro in-browser TTS** (open 82M model, `af_heart`, WASM q8, ~88 MB downloaded once and cached). Use the system voice when it exists, Kokoro when it doesn't, or force it with Engine → Kokoro in the player. First Play in Zen takes a while to load the model — the status line says so.
