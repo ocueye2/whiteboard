@@ -274,6 +274,13 @@ whiteboard/
 - **README TODO section** + screenshot (below).
 - **`?show=all`** URL param shows all work at once (for screenshots / sharing); otherwise the board reveals only as it is spoken.
 
+## Testing-branch changes (Dec 9, 2026 — `testing` branch, not released)
+
+- **Notes beside equations:** the same single `note` field is also shown under the equation on the card (`.noteText`) and under the transcript latex step — one note, shown beside and on hover.
+- **Scrollable board:** `#boardWrap` is `overflow:auto` around the fixed 2000×1200 `#board`; wheel / trackpad / keyboard scroll natively, dragging empty space pans. (It used to be `overflow:hidden` with a wheel handler that zoomed, so off-screen cards could never be reached.)
+- **Git-tree edges:** a latex fence can carry `id="a"` and `parent="b"` (comma list `parent="a,b"` merges). Parser validates ids and parents (dangling parent = error, edge dropped, card still lands). An `<svg id="edges">` layer inside `#board` draws cubic-Bézier curves with arrowheads from parent bottom-center to child top-center, only when both endpoints are visible (follows progressive reveal, disappears with CLEAR). MCP `board_write_latex` takes optional `id` / `parent`. SKILL.md §2c documents it. Example: `examples/diverging-paths.md`.
+- **Zoom (view-only, no contract change):** − / + buttons, Fit, Reset and a zoom % label in the header; keys `+`/`=` in, `-` out, `0` reset; Ctrl/Cmd+wheel zooms while a plain wheel keeps scrolling. Range 25%–200% in 25% steps (Fit sets an exact value, snapped on the next step). Implementation: `#board` is scaled with a transform (origin top left) and `#boardSizer` is sized to 2000×zoom × 1200×zoom so scrollbars and drag-pan keep working; edge geometry uses board coordinates (`offsetLeft`/`offsetTop`), so arrows stay attached at any zoom. Pure math lives in `static/zoom.js` (unit-tested, `tests/test_zoom.js`); the Pages demo inlines an identical copy. Zoom persists in localStorage (`wb_zoom`).
+
 ## v0.1.2 changes (Dec 8, 2026 — user-reported, Zen)
 
 - **TTS still silent in Zen, even after installing system voices:** Zen/Firefox on Linux gets voices from speech-dispatcher, which is often empty. Fix: Kokoro in-browser TTS fallback (kokoro-js 1.2.1, `onnx-community/Kokoro-82M-v1.0-ONNX`, device wasm, dtype q8, voice af_heart). Auto engine: system speech if voices exist, else Kokoro; Engine select in the player forces System / Kokoro / Auto. Audio is generated per segment, cached by text, played via an Audio element (pause/resume/scrub work). First load ~88 MB, cached in the browser.

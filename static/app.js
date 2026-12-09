@@ -364,6 +364,10 @@ $("scrub").oninput = e => jumpTo(+e.target.value);
 $("scrub").onchange = e => jumpTo(+e.target.value);
 document.addEventListener("keydown", e => {
   if (e.target.tagName === "TEXTAREA" || (e.target.tagName === "INPUT" && e.target.type !== "range")) return;
+  // Zoom keys work wherever the focus is (including on the board itself).
+  if (e.key === "+" || e.key === "=") { zoomIn(); return; }
+  if (e.key === "-") { zoomOut(); return; }
+  if (e.key === "0") { zoomReset(); return; }
   // When the board itself has focus, arrows scroll it (native); otherwise
   // they jump between segments.
   if (e.target.id === "boardWrap") return;
@@ -409,13 +413,60 @@ function populateVoices() {
 function fillVoices() { populateVoices(); }
 if (synth) { fillVoices(); synth.onvoiceschanged = () => { voicesLoaded = true; populateVoices(); }; }
 else populateVoices();
+// Zoom (testing branch): explicit controls only — plain wheel / trackpad
+// still scrolls, exactly as the scroll fix requires. Ctrl/Cmd+wheel zooms.
+// #board is scaled with a transform (origin top left) and #boardSizer is
+// sized to 2000*zoom x 1200*zoom, so scrollbars and drag-pan keep working.
+// Edge geometry uses offsetLeft/offsetTop (board coordinates, unaffected
+// by the transform), and the SVG layer lives inside #board, so arrows
+// scale with the cards and stay attached at any zoom.
+let zoom = 1;
+try { zoom = ZoomMath.clampZoom(parseFloat(localStorage.getItem("wb_zoom") || "1") || 1); } catch (e) {}
+function applyZoom(keepCenter) {
+  const wrap = $("boardWrap"), board = $("board"), sizer = $("boardSizer");
+  if (!wrap || !board || !sizer) return;
+  const old = parseFloat(board.dataset.scale || "1") || 1;
+  // Keep the board point at the centre of the viewport centred.
+  let bx = 1000, by = 600;
+  if (keepCenter) {
+    bx = (wrap.scrollLeft + wrap.clientWidth / 2) / old;
+    by = (wrap.scrollTop + wrap.clientHeight / 2) / old;
+  }
+  board.style.transform = "scale(" + zoom + ")";
+  board.dataset.scale = String(zoom);
+  sizer.style.width = (ZoomMath.BOARD_W * zoom) + "px";
+  sizer.style.height = (ZoomMath.BOARD_H * zoom) + "px";
+  if (keepCenter) {
+    wrap.scrollLeft = bx * zoom - wrap.clientWidth / 2;
+    wrap.scrollTop = by * zoom - wrap.clientHeight / 2;
+  }
+  const zl = $("zoomLabel"); if (zl) zl.textContent = ZoomMath.zoomPercent(zoom);
+  try { localStorage.setItem("wb_zoom", String(zoom)); } catch (e) {}
+}
+function setZoom(z, keepCenter) { zoom = ZoomMath.clampZoom(z); applyZoom(keepCenter); }
+function zoomIn() { setZoom(ZoomMath.stepZoom(zoom, +1), true); }
+function zoomOut() { setZoom(ZoomMath.stepZoom(zoom, -1), true); }
+function zoomFit() { const w = $("boardWrap"); setZoom(ZoomMath.fitZoom(w.clientWidth, w.clientHeight), true); }
+function zoomReset() { setZoom(1, true); }
+$("zoomOutBtn").onclick = zoomOut;
+$("zoomInBtn").onclick = zoomIn;
+$("zoomFitBtn").onclick = zoomFit;
+$("zoomResetBtn").onclick = zoomReset;
+// Ctrl/Cmd+wheel zooms; a plain wheel is left alone so it scrolls.
+$("boardWrap").addEventListener("wheel", e => {
+  if (e.ctrlKey || e.metaKey) {
+    e.preventDefault();
+    if (e.deltaY < 0) zoomIn(); else zoomOut();
+  }
+}, {passive: false});
+applyZoom(false);
 // Board pan: drag empty space to scroll the board area. The wheel is
 // NOT hijacked (it used to zoom, which is why the board could not be
 // scrolled at all): wheel / trackpad / keyboard scroll natively, because
 // #boardWrap is overflow:auto around the 2000x1200 board.
 let drag = null;
 $("boardWrap").addEventListener("pointerdown", e => {
-  if (e.target.id === "board" || e.target.id === "boardWrap" || e.target.id === "edges")
+  if (e.target.id === "board" || e.target.id === "boardSizer" || e.target.id === "boardWrap" || e.target.id === "edges")
     drag = {x: e.clientX, y: e.clientY, sl: $("boardWrap").scrollLeft, st: $("boardWrap").scrollTop};
 });
 window.addEventListener("pointermove", e => {

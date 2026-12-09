@@ -11,7 +11,16 @@ main{flex:1;display:grid;grid-template-columns:65% 35%;min-height:0}
    reached. Now the wheel / trackpad / keyboard scroll natively. */
 #boardWrap{position:relative;overflow:auto;background:#0b0f18}
 #boardWrap:focus{outline:1px solid var(--accent);outline-offset:-1px}
-#board{position:relative;width:2000px;height:1200px}
+/* Zoom: #board is scaled with a transform (origin top left) and
+   #boardSizer is sized to 2000*zoom x 1200*zoom, so the scrollbars and
+   drag-pan keep working at every zoom level. The transform does not
+   change layout size, which is why the sizer exists. */
+#boardSizer{width:2000px;height:1200px}
+#board{position:relative;width:2000px;height:1200px;transform-origin:top left}
+#zoomBar{display:inline-flex;gap:6px;align-items:center}
+#zoomBar button{padding:7px 10px}
+#zoomLabel{min-width:44px;text-align:center;font-size:13px;color:var(--muted)}
+header{flex-wrap:wrap}
 #edges{position:absolute;left:0;top:0;pointer-events:none}
 .edge{fill:none;stroke:#5ec8a6;stroke-width:2}
 .card{position:absolute;background:var(--card);color:var(--card-text);border-radius:10px;padding:10px 14px;box-shadow:0 4px 18px rgba(0,0,0,.4);cursor:grab;font-size:20px;max-width:520px}
