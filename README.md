@@ -7,12 +7,12 @@ A Docker app that watches **one text file** and turns it into a spoken math less
 ## Run it — one command
 
 ```bash
-docker run -d --name ai-math-board -p 8101:8101 -v ai-math-board-data:/app/data ghcr.io/ocueye2/ai-math-board:v0.1.0
+docker run -d --name whiteboard -p 8101:8101 -v whiteboard-data:/app/data ghcr.io/ocueye2/whiteboard:v0.1.1
 ```
 
 Then open **http://&lt;host&gt;:8101**
 
-That one command pulls the image, creates a named volume for `board.md`, and starts it. To stop / remove it later: `docker rm -f ai-math-board` (the volume keeps your file).
+That one command pulls the image, creates a named volume for `board.md`, and starts it. To stop / remove it later: `docker rm -f whiteboard` (the volume keeps your file).
 
 ## Run it from source (Docker Compose)
 
@@ -76,7 +76,7 @@ v0.1.0's player was silent in Chrome: it spoke synchronously right after `speech
 ## Production notes
 
 - No auth, no DB, no LLM key in v1. Anyone who can reach port 8101 can read the board and replace `board.md`. Run on localhost or behind your own tunnel / reverse proxy with auth in front. Do not expose 8101 directly.
-- Image: `ghcr.io/ocueye2/ai-math-board:latest` (published on `v*` tags). `docker compose -f docker-compose.ghcr.yml up -d` pulls it.
+- Image: `ghcr.io/ocueye2/whiteboard:latest` (published on `v*` tags). `docker compose -f docker-compose.ghcr.yml up -d` pulls it.
 - Back up `./data/board.md` — that file is the whole lesson.
 
 ## Tests

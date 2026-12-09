@@ -1,7 +1,7 @@
 services:
-  ai-math-board:
-    image: ghcr.io/ocueye2/ai-math-board:latest
-    container_name: ai-math-board
+  whiteboard:
+    image: ghcr.io/ocueye2/whiteboard:latest
+    container_name: whiteboard
     ports:
       - "8101:8101"
     volumes:

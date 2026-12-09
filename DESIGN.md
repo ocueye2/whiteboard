@@ -1,8 +1,8 @@
 # AI Math Board — Design Doc
 
 **Status:** Design only — 2026-12-08. Not built yet. Awaiting user's go-ahead to build.
-**Repo (proposed):** `ocueye2/ai-math-board`
-**Name in doc:** ai-math-board (rename before build if user wants another name)
+**Repo (proposed):** `ocueye2/whiteboard`
+**Name in doc:** whiteboard (rename before build if user wants another name)
 
 ## What it is, in one line
 
@@ -209,7 +209,7 @@ CMD ["gunicorn", "--bind", "0.0.0.0:8101", "--workers", "2", "--threads", "4", "
 ## Repo layout (proposed)
 
 ```
-ai-math-board/
+whiteboard/
   DESIGN.md            # this file
   SKILL.md             # the one-page contract for any AI writing board.md
   README.md            # run it, file format (short), TTS controls
@@ -262,7 +262,7 @@ ai-math-board/
 - **D2. UI Clear button:** default = appends a `clear` op to the session replay only, does *not* edit `board.md`. Alternative: it appends `<!-- CLEAR -->` to the file itself. Pick the file-appending version if the user wants the file to stay the full truth after a manual clear.
 - **D3. Speaking CLEAR:** default = silent + board flash. Alternative = speak "Clearing the board."
 - **D4. Board size / auto-layout:** default = 2000×1200 board, auto-stack at x=120, 120 px vertical gap. Alternative = infinite canvas (Math Canvas v3 style). v1 is fixed-size — simpler replay, simpler positions in `SKILL.md`.
-- **D5. Repo name:** `ai-math-board` is provisional. User's call before the GitHub push.
+- **D5. Repo name:** `whiteboard` is provisional. User's call before the GitHub push.
 - **D6. Seed example:** default = seed the `2x + 5 = 15` example on first run. Alternative = start with an empty board.
 
 ## v0.1.2 changes (Dec 8, 2026 — user-reported, Zen)

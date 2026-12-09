@@ -1,7 +1,7 @@
 services:
-  ai-math-board:
+  whiteboard:
     build: .
-    container_name: ai-math-board
+    container_name: whiteboard
     ports:
       - "8101:8101"
     volumes:
