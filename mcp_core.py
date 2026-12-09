@@ -29,12 +29,17 @@ MCP_TOOLS = [
     ("board_write_latex",
      "Write one equation to the board: appends a ```latex block to "
      "board.md. x/y are optional (0-2000 / 0-1200); omit them and the app "
-     "auto-stacks the card. One equation per call.",
+     "auto-stacks the card. One equation per call. Optional id gives the "
+     "card a name; optional parent (one id, or a comma list like "
+     "\"a,b\") links it as a child of earlier card(s) — the board draws "
+     "an arrow from each parent to this card (git-tree layout).",
      {"type": "object",
       "properties": {
           "latex": {"type": "string", "description": "LaTeX, e.g. 2x + 5 = 15"},
           "x": {"type": "number", "description": "optional x, 0-2000"},
-          "y": {"type": "number", "description": "optional y, 0-1200"}},
+          "y": {"type": "number", "description": "optional y, 0-1200"},
+          "id": {"type": "string", "description": "optional card id, letters/digits/-/_, starts with a letter"},
+          "parent": {"type": "string", "description": "optional parent card id, or comma list 'a,b' to merge two parents"}},
       "required": ["latex"]}),
     ("board_clear",
      "Clear the board: appends <!-- CLEAR --> to board.md. The transcript "

@@ -12,6 +12,13 @@
   <h1>Whiteboard</h1><span class="tagline">A board an AI can write on and talk you through</span>
   <span id="status">board.md • <span id="updated">—</span> • <span id="watch">● watching</span></span>
   <span class="spacer"></span>
+  <span id="zoomBar" title="Zoom the board — plain wheel still scrolls, Ctrl+wheel zooms">
+    <button id="zoomOutBtn" title="Zoom out (−)">−</button>
+    <span id="zoomLabel" aria-live="polite">100%</span>
+    <button id="zoomInBtn" title="Zoom in (+)">+</button>
+    <button id="zoomFitBtn" title="Fit the whole board in view">Fit</button>
+    <button id="zoomResetBtn" title="Reset zoom to 100% (0)">Reset</button>
+  </span>
   <button id="clearBtn" title="Clear the board (session view only)">Clear board</button>
   <button id="followBtn" aria-pressed="true" title="Only show work when the AI talks about it; turn off to show all work">Follow speech: on</button>
   <a id="downloadBtn" href="/download/board.md" download="board.md" class="btn" title="Download board.md">⬇ Download board.md</a>
@@ -23,9 +30,9 @@
 </header>
 
 <main>
-  <section id="boardWrap">
-    <div id="board"></div>
-    <div id="boardHint">Drag empty space to pan • scroll to zoom • click a card for its LaTeX</div>
+  <section id="boardWrap" tabindex="0" aria-label="Board — scroll to see the whole 2000 by 1200 board">
+    <div id="boardSizer"><div id="board"></div></div>
+    <div id="boardHint">Drag empty space to pan • scroll to move around • Ctrl+scroll to zoom • click a card for its LaTeX</div>
   </section>
   <aside id="transcriptWrap">
     <h2>Transcript</h2>
@@ -59,6 +66,7 @@
 </footer>
 
 <script src="/static/vendor/katex.min.js"></script>
+<script src="/static/zoom.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

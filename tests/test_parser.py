@@ -89,3 +89,66 @@ def test_note_too_long_truncated():
     r = parse('```latex note="' + "x" * 250 + '"\nx = 5\n```\n')
     assert len(r["ops"][0]["note"]) == 200
     assert r["errors"]
+
+
+def test_tree_branch_and_merge():
+    md = """```latex @120,80 id="root"
+2x + 5 = 15
+```
+
+```latex @120,200 id="a" parent="root"
+2x = 10
+```
+
+```latex @500,200 id="b" parent="root"
+x + 2.5 = 7.5
+```
+
+```latex @300,320 id="m" parent="a,b"
+x = 5
+```
+"""
+    r = parse(md)
+    assert not r["errors"]
+    ops = {o["card_id"]: o for o in r["ops"]}
+    assert ops["a"]["parents"] == ["root"] and ops["b"]["parents"] == ["root"]
+    assert ops["m"]["parents"] == ["a", "b"]  # merge: two parents
+    cards = replay(r["ops"])
+    assert cards[3]["parents"] == ["a", "b"]
+    # a parent defined later in the file still resolves
+    r2 = parse('''```latex id="kid" parent="later"
+a = 1
+```
+
+```latex id="later"
+b = 2
+```
+''')
+    assert r2["ops"][0]["parents"] == ["later"] and not r2["errors"]
+
+
+def test_tree_dangling_parent_and_duplicate_id():
+    r = parse('''```latex id="d" parent="nope"
+y = 1
+```
+''')
+    assert r["ops"][0]["parents"] == []  # edge dropped, card still lands
+    assert r["ops"][0]["card_id"] == "d"
+    assert any("nope" in e["message"] for e in r["errors"])
+    r2 = parse('''```latex id="dup"
+a = 1
+```
+
+```latex id="dup"
+b = 2
+```
+''')
+    assert [o["card_id"] for o in r2["ops"]] == ["dup", None]  # first wins
+    assert any("duplicate" in e["message"] for e in r2["errors"])
+    # bad id shapes are errors, not crashes
+    r3 = parse('''```latex id="1bad" parent="a b"
+a = 1
+```
+''')
+    assert r3["ops"][0]["card_id"] is None and r3["ops"][0]["parents"] == []
+    assert len(r3["errors"]) >= 2
