@@ -39,7 +39,8 @@ function setTtsStatus(msg) { const el = $("ttsStatus"); if (el) el.textContent =
 
 function visibleCards() {
   if (sessionCleared) return [];
-  if (!followSpeech) return boardOpLimit === null ? data.cards : replayCards(boardOpLimit);
+  // Show-all mode ignores CLEARs: "show all work" means every card, not just the ones after the last clear.
+  if (!followSpeech) return boardOpLimit === null ? replayCards(data.ops.length, true) : replayCards(boardOpLimit);
   const seg = data.segments[idx];
   const upTo = seg && seg.ops_up_to !== undefined ? seg.ops_up_to : data.ops.length;
   return replayCards(upTo);
@@ -81,7 +82,15 @@ function renderBoard() {
     el.style.left = c.x + "px"; el.style.top = c.y + "px";
     try { katex.render(c.latex, el, {throwOnError: true}); }
     catch (e) { el.classList.add("err"); el.textContent = "Could not render: " + c.latex; }
-    el.title = c.latex;
+    // Hover note: the AI's short explanation of this step, if it wrote one.
+    // Falls back to the LaTeX itself. A badge marks cards that have a note.
+    el.title = c.note || c.latex;
+    if (c.note) {
+      el.classList.add("has-note");
+      const badge = document.createElement("span");
+      badge.className = "noteBadge"; badge.textContent = "ⓘ"; badge.title = c.note;
+      el.appendChild(badge);
+    }
     el.onclick = () => { const s = data.segments.find(s => s.op_index === c.id); if (s) jumpTo(s.id); };
     board.appendChild(el);
   });
@@ -102,6 +111,7 @@ function render() {
     d.className = "seg " + s.kind; d.dataset.id = s.id;
     if (s.kind === "latex") { try { katex.render(s.latex, d, {throwOnError: false}); } catch (e) { d.textContent = s.latex; } }
     else d.textContent = s.text;
+    if (s.note) d.title = s.note;
     d.onclick = () => jumpTo(s.id);
     tr.appendChild(d);
   });
@@ -112,11 +122,11 @@ function render() {
   updatePlayerUI();
 }
 
-function replayCards(upTo) {
+function replayCards(upTo, ignoreClear) {
   const cards = []; let n = 0;
   for (const op of data.ops) { if (n >= upTo) break; n++;
-    if (op.kind === "clear") cards.length = 0;
-    else if (op.kind === "write") cards.push({id: op.id, latex: op.latex, x: op.x, y: op.y}); }
+    if (op.kind === "clear") { if (!ignoreClear) cards.length = 0; }
+    else if (op.kind === "write") cards.push({id: op.id, latex: op.latex, x: op.x, y: op.y, note: op.note}); }
   return cards;
 }
 
@@ -385,6 +395,13 @@ document.querySelector("main").addEventListener("drop", e => {
   e.preventDefault();
   if (e.dataTransfer.files && e.dataTransfer.files[0]) uploadFile(e.dataTransfer.files[0]);
 });
+// ?show=all in the URL shows all work at once (for screenshots / sharing),
+// instead of revealing it only as it is spoken.
+if (new URLSearchParams(location.search).get("show") === "all") {
+  followSpeech = false;
+  const fb = $("followBtn");
+  if (fb) { fb.textContent = "Show all work"; fb.setAttribute("aria-pressed", "false"); }
+}
 // SSE: reload on file change
 const es = new EventSource("/api/events");
 es.onmessage = () => load();
