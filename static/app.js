@@ -81,7 +81,18 @@ function renderBoard() {
     el.style.left = c.x + "px"; el.style.top = c.y + "px";
     try { katex.render(c.latex, el, {throwOnError: true}); }
     catch (e) { el.classList.add("err"); el.textContent = "Could not render: " + c.latex; }
-    el.title = c.latex;
+    // One note field, two places: shown beside the equation in the card,
+    // and available as the hover tooltip. No second note system.
+    el.title = c.note || c.latex;
+    if (c.note) {
+      el.classList.add("has-note");
+      const badge = document.createElement("span");
+      badge.className = "noteBadge"; badge.textContent = "ⓘ"; badge.title = c.note;
+      el.appendChild(badge);
+      const nt = document.createElement("div");
+      nt.className = "noteText"; nt.textContent = c.note;
+      el.appendChild(nt);
+    }
     el.onclick = () => { const s = data.segments.find(s => s.op_index === c.id); if (s) jumpTo(s.id); };
     board.appendChild(el);
   });
@@ -102,6 +113,12 @@ function render() {
     d.className = "seg " + s.kind; d.dataset.id = s.id;
     if (s.kind === "latex") { try { katex.render(s.latex, d, {throwOnError: false}); } catch (e) { d.textContent = s.latex; } }
     else d.textContent = s.text;
+    if (s.note) {
+      d.title = s.note;
+      const nt = document.createElement("div");
+      nt.className = "noteText"; nt.textContent = s.note;
+      d.appendChild(nt);
+    }
     d.onclick = () => jumpTo(s.id);
     tr.appendChild(d);
   });
@@ -385,6 +402,13 @@ document.querySelector("main").addEventListener("drop", e => {
   e.preventDefault();
   if (e.dataTransfer.files && e.dataTransfer.files[0]) uploadFile(e.dataTransfer.files[0]);
 });
+// ?show=all in the URL shows all work at once (for screenshots / sharing),
+// instead of revealing it only as it is spoken.
+if (new URLSearchParams(location.search).get("show") === "all") {
+  followSpeech = false;
+  const fb = $("followBtn");
+  if (fb) { fb.textContent = "Show all work"; fb.setAttribute("aria-pressed", "false"); }
+}
 // SSE: reload on file change
 const es = new EventSource("/api/events");
 es.onmessage = () => load();

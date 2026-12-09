@@ -265,6 +265,15 @@ whiteboard/
 - **D5. Repo name:** `whiteboard` is provisional. User's call before the GitHub push.
 - **D6. Seed example:** default = seed the `2x + 5 = 15` example on first run. Alternative = start with an empty board.
 
+## v0.1.4 changes (Dec 8, 2026 — user-requested, main chat)
+
+- **Board notes:** a `note="..."` attribute on a ```latex fence (with or without @x,y) attaches a short hover note to the card — shown as a tooltip + ⓘ badge, never spoken, max 200 chars. MCP `board_write_latex` takes an optional `note`. Parser, replay, cards and segments all carry `note`. SKILL.md documents it.
+
+- **How to Use page** (`/how-to-use`, Pages demo `how-to-use.html`): Download SKILL.md, copyable AI prompt, load-it-back steps, plus an MCP Connect section (mint key + config snippet).
+- **MCP** (see above): `board_get` / `board_write_latex` / `board_clear`, Bearer keys, `mcp_core.py`, tests in `tests/test_mcp.py`.
+- **README TODO section** + screenshot (below).
+- **`?show=all`** URL param shows all work at once (for screenshots / sharing); otherwise the board reveals only as it is spoken.
+
 ## v0.1.2 changes (Dec 8, 2026 — user-reported, Zen)
 
 - **TTS still silent in Zen, even after installing system voices:** Zen/Firefox on Linux gets voices from speech-dispatcher, which is often empty. Fix: Kokoro in-browser TTS fallback (kokoro-js 1.2.1, `onnx-community/Kokoro-82M-v1.0-ONNX`, device wasm, dtype q8, voice af_heart). Auto engine: system speech if voices exist, else Kokoro; Engine select in the player forces System / Kokoro / Auto. Audio is generated per segment, cached by text, played via an Audio element (pause/resume/scrub work). First load ~88 MB, cached in the browser.

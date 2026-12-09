@@ -15,11 +15,13 @@ from pathlib import Path
 
 from flask import Flask, Response, jsonify, render_template, request, send_file
 
+import mcp_core
 from parser import parse, replay
 from verbaliser import verbalise
 
 DATA_DIR = Path(os.environ.get("BOARD_DATA_DIR", "/app/data"))
 BOARD_FILE = Path(os.environ.get("BOARD_FILE", str(DATA_DIR / "board.md")))
+SKILL_FILE = Path(__file__).resolve().parent / "SKILL.md"
 MAX_FILE_BYTES = 1_000_000
 SEED_EXAMPLE = os.environ.get("SEED_EXAMPLE", "1") == "1"
 
@@ -27,7 +29,7 @@ EXAMPLE = """# A worked example
 
 Solve 2x + 5 = 15.
 
-```latex @120,80
+```latex @120,80 note="The equation we need to solve"
 2x + 5 = 15
 ```
 
@@ -126,6 +128,24 @@ def index():
     return render_template("index.html")
 
 
+@app.get("/how-to-use")
+def how_to_use():
+    return render_template("how.html")
+
+
+@app.get("/skill.md")
+def skill_raw():
+    return Response(SKILL_FILE.read_text(encoding="utf-8"),
+                    mimetype="text/markdown")
+
+
+@app.get("/download/skill.md")
+def download_skill():
+    """Download SKILL.md: the board.md contract to give to your AI."""
+    return send_file(SKILL_FILE, as_attachment=True,
+                     download_name="SKILL.md", mimetype="text/markdown")
+
+
 @app.get("/board.md")
 def board_raw():
     _ensure_file()
@@ -174,6 +194,180 @@ def api_upload():
     BOARD_FILE.write_bytes(raw)
     _broadcast()
     return jsonify(_read_parsed())
+
+
+# ---------------------------------------------------------------- MCP keys
+@app.post("/api/mcp-keys")
+def mcp_mint_key():
+    """Mint a whiteboard_sk_... Bearer key. Shown once — never stored raw."""
+    data = request.get_json(silent=True) or {}
+    return jsonify(mcp_core.mint_key(data.get("label", ""))), 201
+
+
+@app.get("/api/mcp-keys")
+def mcp_list_keys():
+    return jsonify({"keys": mcp_core.list_keys()})
+
+
+@app.post("/api/mcp-keys/revoke")
+def mcp_revoke_key():
+    data = request.get_json(silent=True) or {}
+    ok = mcp_core.revoke_key(data.get("prefix", ""))
+    return jsonify({"revoked": ok})
+
+
+# ---------------------------------------------------------------- MCP endpoint
+MCP_PROTOCOL = "2025-06-18"
+
+
+def _mcp_error(req_id, code, message):
+    return {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}}
+
+
+def _mcp_result(req_id, result):
+    return {"jsonrpc": "2.0", "id": req_id, "result": result}
+
+
+def _mcp_tool_result(call_result):
+    if "error" in call_result:
+        return {"content": [{"type": "text", "text": "Error: " + call_result["error"]}],
+                "isError": True}
+    return {"content": [{"type": "text", "text": call_result["summary"]}],
+            "structuredContent": call_result["result"]}
+
+
+def _append_board(block: str) -> dict:
+    """Append one block to board.md (the file is still the interface)."""
+    _ensure_file()
+    content = BOARD_FILE.read_text(encoding="utf-8")
+    sep = "" if not content.strip() else "\n\n"
+    if not content.endswith("\n") and content.strip():
+        sep = "\n\n"
+    BOARD_FILE.write_text(content.rstrip("\n") + sep + block.strip() + "\n", encoding="utf-8")
+    _broadcast()
+    return _read_parsed()
+
+
+def _tool_board_get(key, args):
+    d = _read_parsed()
+    return {"summary": f"Board: {len(d['segments'])} segments, {len(d['cards'])} cards on the board.",
+            "result": d}
+
+
+def _tool_board_write_latex(key, args):
+    latex = args.get("latex")
+    if not isinstance(latex, str) or not latex.strip():
+        return {"error": "latex is required"}
+    if len(latex) > 2000:
+        return {"error": "latex too long (>2000 chars)"}
+    if len([l for l in latex.splitlines() if l.strip()]) > 1:
+        return {"error": "one equation per call — put each equation in its own board_write_latex call"}
+    latex = latex.strip()
+    note = args.get("note")
+    if note is not None:
+        if not isinstance(note, str):
+            return {"error": "note must be a string"}
+        note = note.replace('"', "'").replace("\n", " ").strip()[:200] or None
+    x, y = args.get("x"), args.get("y")
+    fence = "```latex"
+    if x is not None and y is not None:
+        try:
+            xi = max(0, min(2000, int(x))); yi = max(0, min(1200, int(y)))
+        except (TypeError, ValueError):
+            return {"error": "x/y must be numbers"}
+        fence += f" @{xi},{yi}"
+    if note:
+        fence += f' note="{note}"'
+    block = fence + "\n" + latex + "\n```"
+    d = _append_board(block)
+    return {"summary": f"Wrote {latex} to the board.",
+            "result": {"cards": d["cards"], "segments": len(d["segments"])}}
+
+
+def _tool_board_clear(key, args):
+    if args.get("confirm") is not True:
+        return {"error": "board_clear requires confirm=true"}
+    d = _append_board("<!-- CLEAR -->")
+    return {"summary": "Board cleared. Transcript and speech history kept.",
+            "result": {"cards": d["cards"], "segments": len(d["segments"])}}
+
+
+_MCP_TOOL_FNS = {"board_get": _tool_board_get,
+                 "board_write_latex": _tool_board_write_latex,
+                 "board_clear": _tool_board_clear}
+
+
+def _handle_mcp(req):
+    method = req.get("method", "")
+    req_id = req.get("id")
+    params = req.get("params") or {}
+    if method.startswith("notifications/"):
+        return None, 202
+    auth = request.headers.get("Authorization", "")
+    raw_token = auth[7:] if auth.startswith("Bearer ") else ""
+    key = mcp_core.verify_token(raw_token)
+    if not key:
+        return (_mcp_error(req_id, -32001,
+                           "Invalid, expired or revoked token. Mint a whiteboard_sk_... key "
+                           "at POST /api/mcp-keys or in the How to Use page."), 401)
+    if method == "initialize":
+        return _mcp_result(req_id, {
+            "protocolVersion": MCP_PROTOCOL,
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": "whiteboard", "version": "0.1.4"}}), 200
+    if method == "ping":
+        return _mcp_result(req_id, {}), 200
+    if method == "tools/list":
+        tools = [{"name": n, "description": d, "inputSchema": s}
+                 for n, d, s in mcp_core.MCP_TOOLS]
+        return _mcp_result(req_id, {"tools": tools}), 200
+    if method == "tools/call":
+        name = params.get("name")
+        tool = next((t for t in mcp_core.MCP_TOOLS if t[0] == name), None)
+        if not tool:
+            return _mcp_error(req_id, -32602, f"Unknown tool: {name}"), 200
+        if not mcp_core.check_rate_limit(key["id"], name):
+            return _mcp_error(req_id, -32000,
+                              "Rate limit: too many calls for this key in the last hour."), 200
+        try:
+            result = _MCP_TOOL_FNS[name](key, params.get("arguments") or {})
+        except Exception as e:
+            return _mcp_error(req_id, -32603, f"Tool failed: {e}"), 200
+        return _mcp_result(req_id, _mcp_tool_result(result)), 200
+    return _mcp_error(req_id, -32601, f"Method not supported: {method}"), 200
+
+
+@app.route("/mcp", methods=["POST", "GET"])
+def mcp_endpoint():
+    if request.method == "GET":
+        return jsonify({"ok": True, "server": "whiteboard",
+                        "protocol": "JSON-RPC 2.0 / MCP " + MCP_PROTOCOL,
+                        "transport": "POST /mcp with Authorization: Bearer <whiteboard_sk_...>",
+                        "tools": [t[0] for t in mcp_core.MCP_TOOLS]})
+    data = request.get_json(force=True, silent=True)
+    if data is None:
+        return jsonify(_mcp_error(None, -32700, "Parse error: expected a JSON-RPC object.")), 400
+    if isinstance(data, list):
+        out, status = [], 200
+        for d in data:
+            r, s = _handle_mcp(d)
+            if r is not None:
+                out.append(r)
+                status = s if s != 202 else status
+        return jsonify(out), status
+    resp, status = _handle_mcp(data)
+    if resp is None:
+        return "", 202
+    out = jsonify(resp)
+    if status == 401:
+        out.headers["WWW-Authenticate"] = 'Bearer realm="whiteboard"'
+        return out, 401
+    wants_sse = "text/event-stream" in (request.headers.get("Accept") or "")
+    if wants_sse:
+        body = "event: message\ndata: " + json.dumps(resp) + "\n\n"
+        return app.response_class(body, mimetype="text/event-stream",
+                                  headers={"Cache-Control": "no-cache"})
+    return out, status
 
 
 @app.get("/api/events")
