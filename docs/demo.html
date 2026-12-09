@@ -17,7 +17,7 @@ main{flex:1;display:grid;grid-template-columns:65% 35%;min-height:0}
 #zoomBar button{padding:7px 10px}
 #zoomLabel{min-width:44px;text-align:center;font-size:13px;color:#9aa7bd}
 header{flex-wrap:wrap}
-#edges{position:absolute;left:0;top:0;pointer-events:none}
+#edges{position:absolute;left:0;top:0;pointer-events:none}#boardWrap.grabbing{cursor:grabbing}
 .edge{fill:none;stroke:#5ec8a6;stroke-width:2}
 .card{position:absolute;background:#fff;color:#111;border-radius:10px;padding:10px 14px;font-size:20px;max-width:520px}
 .card.active{outline:3px solid #5ec8a6}.card.has-note{padding-right:30px}.noteBadge{position:absolute;top:4px;right:6px;font-size:13px;color:#5ec8a6;cursor:help}.noteText{font-size:13px;color:#2c6e57;font-style:italic;margin-top:6px;line-height:1.4}.seg .noteText{color:#8fd8b8;font-style:italic;margin-top:4px}
@@ -209,6 +209,22 @@ document.addEventListener("keydown", e => {
   if (e.key === "0") { zoomReset(); return; }
 });
 applyZoom(false);
+// Middle-click (wheel click) + move pans the board, from anywhere on it.
+// Left-drag pans on empty space too. Plain wheel still scrolls.
+let drag = null;
+$("boardWrap").addEventListener("pointerdown", e => {
+  if (e.button === 1) {
+    e.preventDefault();
+    drag = {x: e.clientX, y: e.clientY, sl: $("boardWrap").scrollLeft, st: $("boardWrap").scrollTop};
+    $("boardWrap").classList.add("grabbing");
+  } else if (e.target.id === "board" || e.target.id === "boardSizer" || e.target.id === "boardWrap" || e.target.id === "edges")
+    drag = {x: e.clientX, y: e.clientY, sl: $("boardWrap").scrollLeft, st: $("boardWrap").scrollTop};
+});
+window.addEventListener("pointermove", e => {
+  if (drag) { $("boardWrap").scrollLeft = drag.sl - (e.clientX - drag.x); $("boardWrap").scrollTop = drag.st - (e.clientY - drag.y); }
+});
+window.addEventListener("pointerup", () => { drag = null; $("boardWrap").classList.remove("grabbing"); });
+$("boardWrap").addEventListener("auxclick", e => { if (e.button === 1) e.preventDefault(); });
 const SHOW_ALL = new URLSearchParams(location.search).get("show") === "all";
 if(synth){populateVoices();synth.onvoiceschanged=populateVoices;}else populateVoices();
 // Upload: parse .md/.txt locally (same rules as parser.py, simplified)

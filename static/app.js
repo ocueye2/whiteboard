@@ -466,13 +466,21 @@ applyZoom(false);
 // #boardWrap is overflow:auto around the 2000x1200 board.
 let drag = null;
 $("boardWrap").addEventListener("pointerdown", e => {
-  if (e.target.id === "board" || e.target.id === "boardSizer" || e.target.id === "boardWrap" || e.target.id === "edges")
+  // Middle-click (wheel click) + move pans from anywhere on the board,
+  // even on a card. Left-drag pans only on empty space, as before.
+  if (e.button === 1) {
+    e.preventDefault(); // stops the browser's own middle-click autoscroll
+    drag = {x: e.clientX, y: e.clientY, sl: $("boardWrap").scrollLeft, st: $("boardWrap").scrollTop};
+    $("boardWrap").classList.add("grabbing");
+  } else if (e.target.id === "board" || e.target.id === "boardSizer" || e.target.id === "boardWrap" || e.target.id === "edges")
     drag = {x: e.clientX, y: e.clientY, sl: $("boardWrap").scrollLeft, st: $("boardWrap").scrollTop};
 });
 window.addEventListener("pointermove", e => {
   if (drag) { $("boardWrap").scrollLeft = drag.sl - (e.clientX - drag.x); $("boardWrap").scrollTop = drag.st - (e.clientY - drag.y); }
 });
-window.addEventListener("pointerup", () => drag = null);
+window.addEventListener("pointerup", () => { drag = null; $("boardWrap").classList.remove("grabbing"); });
+// Middle-click also fires auxclick after pointerup in some browsers; swallow it so nothing else reacts.
+$("boardWrap").addEventListener("auxclick", e => { if (e.button === 1) e.preventDefault(); });
 $("clearBtn").onclick = () => { sessionCleared = true; render(); };
 const followBtn = $("followBtn");
 if (followBtn) followBtn.onclick = () => {

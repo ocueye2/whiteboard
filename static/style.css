@@ -56,3 +56,5 @@ header .tagline{color:var(--muted);font-size:13px}
 .noteBadge{position:absolute;top:4px;right:6px;font-size:13px;color:#5ec8a6;cursor:help}
 .noteText{font-size:13px;color:#2c6e57;font-style:italic;margin-top:6px;line-height:1.4}
 .seg .noteText{color:#8fd8b8;font-style:italic;margin-top:4px}
+
+#boardWrap.grabbing{cursor:grabbing}
