@@ -1,0 +1,38 @@
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import app as appmod
+
+client = appmod.app.test_client()
+
+
+def test_health():
+    assert client.get("/health").status_code == 200
+
+
+def test_api_file_and_download(tmp_path, monkeypatch):
+    monkeypatch.setattr(appmod, "BOARD_FILE", tmp_path / "board.md")
+    monkeypatch.setattr(appmod, "DATA_DIR", tmp_path)
+    (tmp_path / "board.md").write_text("Hello.\n\n```latex\nx = 5\n```\n")
+    r = client.get("/api/file")
+    assert r.status_code == 200
+    d = r.get_json()
+    assert len(d["cards"]) == 1 and d["cards"][0]["latex"] == "x = 5"
+    assert d["segments"][0]["text"] == "Hello."
+    # Downloadable via web UI
+    dl = client.get("/download/board.md")
+    assert dl.status_code == 200
+    assert "attachment" in dl.headers.get("Content-Disposition", "")
+    assert b"x = 5" in dl.data
+    assert client.get("/board.md").status_code == 200
+
+
+def test_post_file_and_too_large(tmp_path, monkeypatch):
+    monkeypatch.setattr(appmod, "BOARD_FILE", tmp_path / "board.md")
+    monkeypatch.setattr(appmod, "DATA_DIR", tmp_path)
+    r = client.post("/api/file", json={"content": "New.\n"})
+    assert r.status_code == 200
+    assert (tmp_path / "board.md").read_text() == "New.\n"
+    big = client.post("/api/file", json={"content": "x" * 1_000_001})
+    assert big.status_code in (413, 400)

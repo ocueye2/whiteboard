@@ -1,0 +1,64 @@
+# AI Math Board
+
+A Docker app that watches **one text file** and turns it into a spoken math lesson on a board. An AI (any AI — Muse, Gemini, a local model, a human) writes markdown + LaTeX into `board.md`. The app displays the markdown, **speaks it with TTS**, and writes the LaTeX onto a board.
+
+**No MCP.** There is no MCP server, no keys, no OAuth. The file *is* the interface. See `SKILL.md` for the one-page contract any AI follows to write the file.
+
+## Run it (Docker — the intended way)
+
+```bash
+cp .env.example .env
+docker compose up -d --build
+```
+
+Then open **http://&lt;host&gt;:8101**
+
+- Data lives in `./data` — `board.md` is the whole lesson. Edit it on the host and the UI updates live (SSE, no refresh).
+- **Downloadable via the web UI:** click **Download board.md** in the top bar, or `GET /download/board.md`. That downloads the source file as an attachment. `GET /board.md` returns the same file inline.
+- First run seeds the worked example (`2x + 5 = 15`) if `board.md` does not exist. Set `SEED_EXAMPLE=0` to start empty. It never overwrites an existing file.
+
+## Run it without Docker
+
+```bash
+python -m venv .venv && .venv/bin/pip install -r requirements.txt
+BOARD_DATA_DIR=./data .venv/bin/python app.py   # http://127.0.0.1:8101
+```
+
+## How to write the file
+
+Read `SKILL.md`. In short:
+
+- Plain markdown = narration, spoken aloud.
+- A fenced ```` ```latex ```` block = one equation on the board. Optional `@x,y` position.
+- `<!-- CLEAR -->` on its own line = clear the board.
+
+Append, don't rewrite.
+
+## The player
+
+- **Play / Pause / Stop, Rewind, Next, Replay** — segment by segment (one sentence / one equation at a time).
+- **Caption bar + CC button** — the exact text being spoken, like subtitles. On by default.
+- **Scrub bar, like a video** — drag or click to jump to any segment. Segment-based in v1 (browser speech has no true timestamps, so there is no 0:42 to seek to); the bar shows `segment k / N` and an estimated duration per segment. Scrubbing back past a `CLEAR` re-shows the pre-clear board.
+- Speed 0.5×–2×, voice picker, auto-speak off by default.
+
+## Endpoints
+
+- `GET /` — viewer
+- `GET /health` — `{"ok": true}`
+- `GET /api/file` — `{ content, mtime, segments[], ops[], cards[], errors[] }`
+- `GET /api/events` — SSE, `file-changed` on each parse
+- `POST /api/file` — replace `board.md` from the in-UI editor (1 MB cap)
+- `GET /board.md` — raw file
+- `GET /download/board.md` — download the file as an attachment
+
+## Production notes
+
+- No auth, no DB, no LLM key in v1. Anyone who can reach port 8101 can read the board and replace `board.md`. Run on localhost or behind your own tunnel / reverse proxy with auth in front. Do not expose 8101 directly.
+- Image: `ghcr.io/ocueye2/ai-math-board:latest` (published on `v*` tags). `docker compose -f docker-compose.ghcr.yml up -d` pulls it.
+- Back up `./data/board.md` — that file is the whole lesson.
+
+## Tests
+
+```bash
+python -m pytest tests/ -q   # 8+ tests: parser, replay/rewind, verbaliser
+```

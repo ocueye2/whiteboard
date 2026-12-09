@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Math Board</title>
+<link rel="stylesheet" href="/static/vendor/katex.min.css">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>AI Math Board</h1>
+  <span id="status">board.md • <span id="updated">—</span> • <span id="watch">● watching</span></span>
+  <span class="spacer"></span>
+  <button id="clearBtn" title="Clear the board (session view only)">Clear board</button>
+  <a id="downloadBtn" href="/download/board.md" download="board.md" class="btn" title="Download board.md">⬇ Download board.md</a>
+  <button id="editorBtn">Edit file</button>
+</header>
+
+<main>
+  <section id="boardWrap">
+    <div id="board"></div>
+    <div id="boardHint">Drag empty space to pan • scroll to zoom • click a card for its LaTeX</div>
+  </section>
+  <aside id="transcriptWrap">
+    <h2>Transcript</h2>
+    <div id="transcript"></div>
+    <div id="errors"></div>
+  </aside>
+</main>
+
+<section id="editor" hidden>
+  <textarea id="editorText" rows="12" spellcheck="false"></textarea>
+  <div><button id="saveBtn">Save file</button> <span id="saveMsg"></span></div>
+</section>
+
+<footer id="player">
+  <div id="captionBar" aria-live="polite"><span id="captionText">Press Play to hear the lesson.</span></div>
+  <input id="scrub" type="range" min="0" max="0" value="0" step="1" aria-label="Scrub through the lesson">
+  <div id="scrubLabel"><span id="segLabel">0 / 0</span><span id="estLabel"></span></div>
+  <div id="controls">
+    <button id="rewindBtn" title="Rewind one segment">⏮ Rewind</button>
+    <button id="playBtn" title="Play / pause">▶ Play</button>
+    <button id="nextBtn" title="Next segment">Next ⏭</button>
+    <button id="replayBtn" title="Replay current segment">↺ Replay</button>
+    <button id="stopBtn" title="Stop">■ Stop</button>
+    <label>Speed <select id="rateSel"><option>0.5</option><option>0.75</option><option selected>1.0</option><option>1.25</option><option>1.5</option><option>2.0</option></select></label>
+    <label>Voice <select id="voiceSel"><option value="">System default</option></select></label>
+    <label><input type="checkbox" id="autoSpeak"> Auto-speak new text</label>
+    <button id="ccBtn" aria-pressed="true" title="Toggle captions">CC</button>
+  </div>
+</footer>
+
+<script src="/static/vendor/katex.min.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

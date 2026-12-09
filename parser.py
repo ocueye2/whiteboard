@@ -1,0 +1,172 @@
+"""Parse board.md into speakable segments + board ops.
+
+The file is the API (see DESIGN.md / SKILL.md):
+- plain markdown  -> narration segment (spoken, shown in transcript)
+- ```latex [@x,y] -> board write op + spoken segment (verbalised)
+- <!-- CLEAR -->  -> board clear op (silent by default)
+
+Board state is a replay of ops in order. Parsing is total: malformed
+input produces an error entry, never an exception.
+"""
+from __future__ import annotations
+
+import re
+
+BOARD_W, BOARD_H = 2000, 1200
+DEFAULT_X = 120
+DEFAULT_Y = 80
+ROW_GAP = 120
+MAX_LATEX_CHARS = 2000
+MAX_OPS = 500
+
+_CLEAR_RE = re.compile(r"^\s*<!--\s*CLEAR\s*-->\s*$")
+_FENCE_RE = re.compile(r"^```(\w*)\s*(?:@(-?\d+)\s*,\s*(-?\d+))?\s*$")
+_HEADING_RE = re.compile(r"^(#{1,6})\s+(.*\S)\s*$")
+_SENTENCE_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(\[]|$)")
+
+
+def _split_sentences(text: str) -> list[str]:
+    parts = [p.strip() for p in _SENTENCE_RE.split(text.strip()) if p.strip()]
+    return parts or ([text.strip()] if text.strip() else [])
+
+
+def _strip_inline_math(text: str) -> str:
+    # Keep the words, drop $ delimiters for the transcript text version.
+    return text.replace("$$", "").replace("$", "")
+
+
+def parse(content: str) -> dict:
+    """Return {"segments": [...], "ops": [...], "errors": [...]}."""
+    if content is None:
+        content = ""
+    lines = content.splitlines()
+    segments: list[dict] = []
+    ops: list[dict] = []
+    errors: list[dict] = []
+    seg_id = 0
+    op_id = 0
+    next_x, next_y = DEFAULT_X, DEFAULT_Y
+    i = 0
+    n = len(lines)
+
+    def add_segment(kind: str, text: str, latex: str | None = None,
+                    op_index: int | None = None):
+        nonlocal seg_id
+        seg = {"id": seg_id, "kind": kind, "text": text,
+               "latex": latex, "op_index": op_index}
+        seg_id += 1
+        segments.append(seg)
+        return seg
+
+    def add_op(kind: str, **kw):
+        nonlocal op_id
+        if len(ops) >= MAX_OPS:
+            errors.append({"line": None, "message": "too many board ops (max 500); oldest dropped from board view"})
+            return None
+        op = {"id": op_id, "kind": kind, **kw}
+        op_id += 1
+        ops.append(op)
+        return op
+
+    while i < n:
+        line = lines[i]
+        if _CLEAR_RE.match(line):
+            add_op("clear")
+            next_x, next_y = DEFAULT_X, DEFAULT_Y
+            i += 1
+            continue
+
+        m = _FENCE_RE.match(line)
+        if m:
+            lang = (m.group(1) or "").lower()
+            if lang == "latex":
+                x = int(m.group(2)) if m.group(2) is not None else None
+                y = int(m.group(3)) if m.group(3) is not None else None
+                buf: list[str] = []
+                j = i + 1
+                closed = False
+                while j < n:
+                    if lines[j].strip() == "```":
+                        closed = True
+                        break
+                    buf.append(lines[j])
+                    j += 1
+                latex = "\n".join(buf).strip()
+                if not closed:
+                    errors.append({"line": i + 1, "message": "unclosed ```latex block"})
+                if not latex:
+                    errors.append({"line": i + 1, "message": "empty ```latex block — nothing written to board"})
+                elif len(latex) > MAX_LATEX_CHARS:
+                    errors.append({"line": i + 1, "message": "latex block too long (>2000 chars) — skipped"})
+                elif "\n" in latex and latex.count("\n") > 0 and len([l for l in latex.splitlines() if l.strip()]) > 1:
+                    # One equation per block (SKILL.md rule); keep first, flag rest.
+                    first = next(l for l in latex.splitlines() if l.strip())
+                    errors.append({"line": i + 1, "message": "latex block has more than one line — only the first was written; use one block per equation"})
+                    latex = first
+                    px = x if x is not None else next_x
+                    py = y if y is not None else next_y
+                    op = add_op("write", latex=latex, x=px, y=py)
+                    if op is not None:
+                        add_segment("latex", latex, latex=latex, op_index=op["id"])
+                    if x is None:
+                        next_y = py + ROW_GAP
+                else:
+                    px = x if x is not None else next_x
+                    py = y if y is not None else next_y
+                    # Clamp to board so a bad @x,y cannot place a card off-screen.
+                    px = max(0, min(BOARD_W - 40, px))
+                    py = max(0, min(BOARD_H - 40, py))
+                    op = add_op("write", latex=latex, x=px, y=py)
+                    if op is not None:
+                        add_segment("latex", latex, latex=latex, op_index=op["id"])
+                    if x is None:
+                        next_y = py + ROW_GAP
+                i = (j + 1) if closed else n
+                continue
+            # Any other fenced block: show as narration text, ignore for board.
+            buf = []
+            j = i + 1
+            while j < n and lines[j].strip() != "```":
+                buf.append(lines[j])
+                j += 1
+            body = "\n".join(buf).strip()
+            if body:
+                for s in _split_sentences(body):
+                    add_segment("narration", s)
+            i = j + 1 if j < n else n
+            continue
+
+        hm = _HEADING_RE.match(line)
+        if hm:
+            add_segment("heading", hm.group(2).strip())
+            i += 1
+            continue
+
+        if line.strip():
+            # Paragraph: accumulate until blank line / fence / clear / heading.
+            para: list[str] = [line.strip()]
+            i += 1
+            while i < n and lines[i].strip() and not _FENCE_RE.match(lines[i]) \
+                    and not _CLEAR_RE.match(lines[i]) and not _HEADING_RE.match(lines[i]):
+                para.append(lines[i].strip())
+                i += 1
+            text = _strip_inline_math(" ".join(para))
+            for s in _split_sentences(text):
+                add_segment("narration", s)
+            continue
+        i += 1
+
+    return {"segments": segments, "ops": ops, "errors": errors}
+
+
+def replay(ops: list[dict], up_to: int | None = None) -> list[dict]:
+    """Board cards after applying ops[:up_to] (None = all). CLEAR empties."""
+    cards: list[dict] = []
+    limit = len(ops) if up_to is None else max(0, min(len(ops), up_to))
+    for op in ops[:limit]:
+        if op["kind"] == "clear":
+            cards = []
+        elif op["kind"] == "write":
+            cards.append({"id": op["id"], "latex": op["latex"],
+                          "x": op["x"], "y": op["y"]})
+    return cards
