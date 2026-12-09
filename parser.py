@@ -21,7 +21,10 @@ MAX_OPS = 500
 MAX_NOTE_CHARS = 200
 
 _CLEAR_RE = re.compile(r"^\s*<!--\s*CLEAR\s*-->\s*$")
-_FENCE_RE = re.compile(r"^```(\w*)\s*(?:@(-?\d+)\s*,\s*(-?\d+))?\s*(?:note=\"([^\"]*)\")?\s*$")
+_FENCE_RE = re.compile(r"^```(\w*)\s*(?:@(-?\d+)\s*,\s*(-?\d+))?\s*(.*?)\s*$")
+_ATTR_RE = re.compile(r'(\w+)="([^"]*)"')
+_ID_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
+MAX_ID_CHARS = 64
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*\S)\s*$")
 _SENTENCE_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(\[]|$)")
 
@@ -87,10 +90,30 @@ def parse(content: str) -> dict:
             if lang == "latex":
                 x = int(m.group(2)) if m.group(2) is not None else None
                 y = int(m.group(3)) if m.group(3) is not None else None
-                note = m.group(4)
+                # Fence attributes: note="...", id="...", parent="a,b".
+                # Anything that is not a key="value" pair is an error.
+                attrs = dict(_ATTR_RE.findall(m.group(4) or ""))
+                leftover = _ATTR_RE.sub("", m.group(4) or "").strip()
+                if leftover:
+                    errors.append({"line": i + 1, "message": f"unrecognised fence attribute: {leftover}"})
+                note = attrs.get("note")
                 if note is not None and len(note) > MAX_NOTE_CHARS:
                     errors.append({"line": i + 1, "message": "note too long (>200 chars) — truncated"})
                     note = note[:MAX_NOTE_CHARS]
+                card_id = attrs.get("id")
+                if card_id is not None and not _ID_RE.match(card_id):
+                    errors.append({"line": i + 1, "message": f"bad card id {card_id!r} — use letters, digits, - or _, starting with a letter"})
+                    card_id = None
+                parents = []
+                if "parent" in attrs:
+                    for pid in attrs["parent"].split(","):
+                        pid = pid.strip()
+                        if not pid:
+                            continue
+                        if not _ID_RE.match(pid):
+                            errors.append({"line": i + 1, "message": f"bad parent id {pid!r} — ignored"})
+                        else:
+                            parents.append(pid)
                 buf: list[str] = []
                 j = i + 1
                 closed = False
@@ -114,7 +137,8 @@ def parse(content: str) -> dict:
                     latex = first
                     px = x if x is not None else next_x
                     py = y if y is not None else next_y
-                    op = add_op("write", latex=latex, x=px, y=py, note=note)
+                    op = add_op("write", latex=latex, x=px, y=py, note=note,
+                                card_id=card_id, parents=parents, line=i + 1)
                     if op is not None:
                         add_segment("latex", latex, latex=latex, op_index=op["id"], note=note)
                     if x is None:
@@ -125,7 +149,8 @@ def parse(content: str) -> dict:
                     # Clamp to board so a bad @x,y cannot place a card off-screen.
                     px = max(0, min(BOARD_W - 40, px))
                     py = max(0, min(BOARD_H - 40, py))
-                    op = add_op("write", latex=latex, x=px, y=py, note=note)
+                    op = add_op("write", latex=latex, x=px, y=py, note=note,
+                                card_id=card_id, parents=parents, line=i + 1)
                     if op is not None:
                         add_segment("latex", latex, latex=latex, op_index=op["id"], note=note)
                     if x is None:
@@ -165,6 +190,37 @@ def parse(content: str) -> dict:
             continue
         i += 1
 
+    # Post-pass: card ids must be unique (first wins), parents must exist.
+    # A parent may be defined later in the file, so this runs after the
+    # whole file is parsed. Dangling parents are dropped with an error,
+    # never a crash — the card still lands on the board, just unlinked.
+    seen_ids: dict[str, int] = {}
+    for op in ops:
+        if op["kind"] != "write":
+            continue
+        cid = op.get("card_id")
+        if cid:
+            if cid in seen_ids:
+                errors.append({"line": op.get("line"),
+                               "message": f"duplicate card id {cid!r} — first one wins, this card is unlinked"})
+                op["card_id"] = None
+            else:
+                seen_ids[cid] = op["id"]
+    for op in ops:
+        if op["kind"] != "write" or not op.get("parents"):
+            continue
+        kept = []
+        for pid in op["parents"]:
+            if pid in seen_ids:
+                kept.append(pid)
+            else:
+                errors.append({"line": op.get("line"),
+                               "message": f"parent id {pid!r} does not exist — edge dropped"})
+        op["parents"] = kept
+        op.pop("line", None)
+    for op in ops:
+        op.pop("line", None)
+
     return {"segments": segments, "ops": ops, "errors": errors}
 
 
@@ -177,5 +233,7 @@ def replay(ops: list[dict], up_to: int | None = None) -> list[dict]:
             cards = []
         elif op["kind"] == "write":
             cards.append({"id": op["id"], "latex": op["latex"],
-                          "x": op["x"], "y": op["y"], "note": op.get("note")})
+                          "x": op["x"], "y": op["y"], "note": op.get("note"),
+                          "card_id": op.get("card_id"),
+                          "parents": list(op.get("parents") or [])})
     return cards

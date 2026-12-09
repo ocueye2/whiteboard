@@ -17,7 +17,6 @@ let rate = parseFloat(localStorage.getItem("amb_rate") || "1");
 let boardOpLimit = null;
 let sessionCleared = false;
 let followSpeech = true; // only show work when the AI talks about it; reveal up to the current segment, keep it until CLEAR
-let zoom = 1, panX = 0, panY = 0;
 let speakToken = 0, fallbackTimer = null, voicesLoaded = false;
 const $ = id => document.getElementById(id);
 const synth = window.speechSynthesis || null;
@@ -75,7 +74,14 @@ function renderClearMarks() {
 function renderBoard() {
   const board = $("board");
   board.innerHTML = "";
+  // SVG edge layer: inside #board so it scrolls with the cards.
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("id", "edges");
+  svg.setAttribute("width", "2000"); svg.setAttribute("height", "1200");
+  svg.innerHTML = '<defs><marker id="edgeArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5ec8a6"/></marker></defs>';
+  board.appendChild(svg);
   const cards = visibleCards();
+  const placed = []; // {card, el} — measured after append for edge geometry
   cards.forEach(c => {
     const el = document.createElement("div");
     el.className = "card"; el.dataset.op = c.id;
@@ -90,11 +96,42 @@ function renderBoard() {
       const badge = document.createElement("span");
       badge.className = "noteBadge"; badge.textContent = "ⓘ"; badge.title = c.note;
       el.appendChild(badge);
+      // Notes beside equations (testing): the same note, shown under the
+      // equation on the card — one note field, shown beside and on hover.
+      const nt = document.createElement("div");
+      nt.className = "noteText"; nt.textContent = c.note;
+      el.appendChild(nt);
     }
     el.onclick = () => { const s = data.segments.find(s => s.op_index === c.id); if (s) jumpTo(s.id); };
     board.appendChild(el);
+    placed.push({card: c, el});
   });
-  board.style.transform = `translate(${panX}px,${panY}px) scale(${zoom})`;
+  drawEdges(svg, placed);
+}
+
+function drawEdges(svg, placed) {
+  // Git-tree edges: parent bottom edge -> child top edge, arrow into the
+  // child. Only drawn when BOTH endpoints are currently visible, so
+  // edges follow progressive reveal and disappear with CLEAR.
+  const byId = new Map();
+  placed.forEach(p => { if (p.card.card_id) byId.set(p.card.card_id, p); });
+  const NS = "http://www.w3.org/2000/svg";
+  placed.forEach(p => {
+    (p.card.parents || []).forEach(pid => {
+      const parent = byId.get(pid);
+      if (!parent) return;
+      const x1 = parent.el.offsetLeft + parent.el.offsetWidth / 2;
+      const y1 = parent.el.offsetTop + parent.el.offsetHeight;
+      const x2 = p.el.offsetLeft + p.el.offsetWidth / 2;
+      const y2 = p.el.offsetTop;
+      const dy = Math.max(40, Math.abs(y2 - y1) / 2);
+      const path = document.createElementNS(NS, "path");
+      path.setAttribute("class", "edge");
+      path.setAttribute("d", `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}`);
+      path.setAttribute("marker-end", "url(#edgeArrow)");
+      svg.appendChild(path);
+    });
+  });
 }
 
 function render() {
@@ -111,7 +148,12 @@ function render() {
     d.className = "seg " + s.kind; d.dataset.id = s.id;
     if (s.kind === "latex") { try { katex.render(s.latex, d, {throwOnError: false}); } catch (e) { d.textContent = s.latex; } }
     else d.textContent = s.text;
-    if (s.note) d.title = s.note;
+    if (s.note) {
+      d.title = s.note;
+      const nt = document.createElement("div");
+      nt.className = "noteText"; nt.textContent = s.note;
+      d.appendChild(nt);
+    }
     d.onclick = () => jumpTo(s.id);
     tr.appendChild(d);
   });
@@ -130,7 +172,8 @@ function replayCards(upTo, ignoreClear) {
       let cy = op.y;
       // In show-all mode pre-clear cards share positions with post-clear ones; nudge down until the spot is free.
       if (ignoreClear) { while (cards.some(c => c.x === op.x && c.y === cy)) cy += 120; }
-      cards.push({id: op.id, latex: op.latex, x: op.x, y: cy, note: op.note});
+      cards.push({id: op.id, latex: op.latex, x: op.x, y: cy, note: op.note,
+                  card_id: op.card_id || null, parents: op.parents || []});
     } }
   return cards;
 }
@@ -321,6 +364,13 @@ $("scrub").oninput = e => jumpTo(+e.target.value);
 $("scrub").onchange = e => jumpTo(+e.target.value);
 document.addEventListener("keydown", e => {
   if (e.target.tagName === "TEXTAREA" || (e.target.tagName === "INPUT" && e.target.type !== "range")) return;
+  // Zoom keys work wherever the focus is (including on the board itself).
+  if (e.key === "+" || e.key === "=") { zoomIn(); return; }
+  if (e.key === "-") { zoomOut(); return; }
+  if (e.key === "0") { zoomReset(); return; }
+  // When the board itself has focus, arrows scroll it (native); otherwise
+  // they jump between segments.
+  if (e.target.id === "boardWrap") return;
   if (e.key === "ArrowLeft") jumpTo(idx - 1);
   if (e.key === "ArrowRight") jumpTo(idx + 1);
 });
@@ -363,12 +413,74 @@ function populateVoices() {
 function fillVoices() { populateVoices(); }
 if (synth) { fillVoices(); synth.onvoiceschanged = () => { voicesLoaded = true; populateVoices(); }; }
 else populateVoices();
-// Board pan / zoom
+// Zoom (testing branch): explicit controls only — plain wheel / trackpad
+// still scrolls, exactly as the scroll fix requires. Ctrl/Cmd+wheel zooms.
+// #board is scaled with a transform (origin top left) and #boardSizer is
+// sized to 2000*zoom x 1200*zoom, so scrollbars and drag-pan keep working.
+// Edge geometry uses offsetLeft/offsetTop (board coordinates, unaffected
+// by the transform), and the SVG layer lives inside #board, so arrows
+// scale with the cards and stay attached at any zoom.
+let zoom = 1;
+try { zoom = ZoomMath.clampZoom(parseFloat(localStorage.getItem("wb_zoom") || "1") || 1); } catch (e) {}
+function applyZoom(keepCenter) {
+  const wrap = $("boardWrap"), board = $("board"), sizer = $("boardSizer");
+  if (!wrap || !board || !sizer) return;
+  const old = parseFloat(board.dataset.scale || "1") || 1;
+  // Keep the board point at the centre of the viewport centred.
+  let bx = 1000, by = 600;
+  if (keepCenter) {
+    bx = (wrap.scrollLeft + wrap.clientWidth / 2) / old;
+    by = (wrap.scrollTop + wrap.clientHeight / 2) / old;
+  }
+  board.style.transform = "scale(" + zoom + ")";
+  board.dataset.scale = String(zoom);
+  sizer.style.width = (ZoomMath.BOARD_W * zoom) + "px";
+  sizer.style.height = (ZoomMath.BOARD_H * zoom) + "px";
+  if (keepCenter) {
+    wrap.scrollLeft = bx * zoom - wrap.clientWidth / 2;
+    wrap.scrollTop = by * zoom - wrap.clientHeight / 2;
+  }
+  const zl = $("zoomLabel"); if (zl) zl.textContent = ZoomMath.zoomPercent(zoom);
+  try { localStorage.setItem("wb_zoom", String(zoom)); } catch (e) {}
+}
+function setZoom(z, keepCenter) { zoom = ZoomMath.clampZoom(z); applyZoom(keepCenter); }
+function zoomIn() { setZoom(ZoomMath.stepZoom(zoom, +1), true); }
+function zoomOut() { setZoom(ZoomMath.stepZoom(zoom, -1), true); }
+function zoomFit() { const w = $("boardWrap"); setZoom(ZoomMath.fitZoom(w.clientWidth, w.clientHeight), true); }
+function zoomReset() { setZoom(1, true); }
+$("zoomOutBtn").onclick = zoomOut;
+$("zoomInBtn").onclick = zoomIn;
+$("zoomFitBtn").onclick = zoomFit;
+$("zoomResetBtn").onclick = zoomReset;
+// Ctrl/Cmd+wheel zooms; a plain wheel is left alone so it scrolls.
+$("boardWrap").addEventListener("wheel", e => {
+  if (e.ctrlKey || e.metaKey) {
+    e.preventDefault();
+    if (e.deltaY < 0) zoomIn(); else zoomOut();
+  }
+}, {passive: false});
+applyZoom(false);
+// Board pan: drag empty space to scroll the board area. The wheel is
+// NOT hijacked (it used to zoom, which is why the board could not be
+// scrolled at all): wheel / trackpad / keyboard scroll natively, because
+// #boardWrap is overflow:auto around the 2000x1200 board.
 let drag = null;
-$("boardWrap").addEventListener("pointerdown", e => { if (e.target.id === "board" || e.target.id === "boardWrap") drag = {x: e.clientX - panX, y: e.clientY - panY}; });
-window.addEventListener("pointermove", e => { if (drag) { panX = e.clientX - drag.x; panY = e.clientY - drag.y; $("board").style.transform = `translate(${panX}px,${panY}px) scale(${zoom})`; } });
-window.addEventListener("pointerup", () => drag = null);
-$("boardWrap").addEventListener("wheel", e => { e.preventDefault(); zoom = Math.max(.3, Math.min(2.5, zoom * (e.deltaY < 0 ? 1.1 : .9))); $("board").style.transform = `translate(${panX}px,${panY}px) scale(${zoom})`; }, {passive: false});
+$("boardWrap").addEventListener("pointerdown", e => {
+  // Middle-click (wheel click) + move pans from anywhere on the board,
+  // even on a card. Left-drag pans only on empty space, as before.
+  if (e.button === 1) {
+    e.preventDefault(); // stops the browser's own middle-click autoscroll
+    drag = {x: e.clientX, y: e.clientY, sl: $("boardWrap").scrollLeft, st: $("boardWrap").scrollTop};
+    $("boardWrap").classList.add("grabbing");
+  } else if (e.target.id === "board" || e.target.id === "boardSizer" || e.target.id === "boardWrap" || e.target.id === "edges")
+    drag = {x: e.clientX, y: e.clientY, sl: $("boardWrap").scrollLeft, st: $("boardWrap").scrollTop};
+});
+window.addEventListener("pointermove", e => {
+  if (drag) { $("boardWrap").scrollLeft = drag.sl - (e.clientX - drag.x); $("boardWrap").scrollTop = drag.st - (e.clientY - drag.y); }
+});
+window.addEventListener("pointerup", () => { drag = null; $("boardWrap").classList.remove("grabbing"); });
+// Middle-click also fires auxclick after pointerup in some browsers; swallow it so nothing else reacts.
+$("boardWrap").addEventListener("auxclick", e => { if (e.button === 1) e.preventDefault(); });
 $("clearBtn").onclick = () => { sessionCleared = true; render(); };
 const followBtn = $("followBtn");
 if (followBtn) followBtn.onclick = () => {

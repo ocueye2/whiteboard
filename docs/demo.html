@@ -10,10 +10,17 @@ body{margin:0;background:#0f1420;color:#e8ecf4;font-family:system-ui,sans-serif;
 header{display:flex;gap:10px;align-items:center;padding:10px 16px;background:#171e2e}
 button{background:#24304a;color:#e8ecf4;border:1px solid #33415f;border-radius:8px;padding:7px 12px;cursor:pointer}
 main{flex:1;display:grid;grid-template-columns:65% 35%;min-height:0}
-#boardWrap{position:relative;overflow:hidden;background:#0b0f18}
-#board{position:absolute;inset:0}
+#boardWrap{position:relative;overflow:auto;background:#0b0f18}
+#boardSizer{width:2000px;height:1200px}
+#board{position:relative;width:2000px;height:1200px;transform-origin:top left}
+#zoomBar{display:inline-flex;gap:6px;align-items:center}
+#zoomBar button{padding:7px 10px}
+#zoomLabel{min-width:44px;text-align:center;font-size:13px;color:#9aa7bd}
+header{flex-wrap:wrap}
+#edges{position:absolute;left:0;top:0;pointer-events:none}#boardWrap.grabbing{cursor:grabbing}
+.edge{fill:none;stroke:#5ec8a6;stroke-width:2}
 .card{position:absolute;background:#fff;color:#111;border-radius:10px;padding:10px 14px;font-size:20px;max-width:520px}
-.card.active{outline:3px solid #5ec8a6}.card.has-note{padding-right:30px}.noteBadge{position:absolute;top:4px;right:6px;font-size:13px;color:#5ec8a6;cursor:help}
+.card.active{outline:3px solid #5ec8a6}.card.has-note{padding-right:30px}.noteBadge{position:absolute;top:4px;right:6px;font-size:13px;color:#5ec8a6;cursor:help}.noteText{font-size:13px;color:#2c6e57;font-style:italic;margin-top:6px;line-height:1.4}.seg .noteText{color:#8fd8b8;font-style:italic;margin-top:4px}
 #transcriptWrap{border-left:1px solid #263049;padding:12px;overflow:auto;background:#171e2e}
 .seg{padding:8px;border-radius:8px;cursor:pointer}.seg.active{background:#243b33;outline:1px solid #5ec8a6}
 #player{background:#171e2e;border-top:1px solid #263049;padding:10px 16px}
@@ -28,11 +35,11 @@ main{flex:1;display:grid;grid-template-columns:65% 35%;min-height:0}
 </head>
 <body>
 <header><h1 style="font-size:18px;margin:0">Whiteboard</h1>
-
+<span id="zoomBar" title="Zoom the board — plain wheel still scrolls, Ctrl+wheel zooms"><button id="zoomOutBtn" title="Zoom out (−)">−</button><span id="zoomLabel" aria-live="polite">100%</span><button id="zoomInBtn" title="Zoom in (+)">+</button><button id="zoomFitBtn" title="Fit the whole board in view">Fit</button><button id="zoomResetBtn" title="Reset zoom to 100% (0)">Reset</button></span>
 <a href="how-to-use.html" style="background:#24304a;color:#e8ecf4;border:1px solid #33415f;border-radius:8px;padding:7px 12px;cursor:pointer;text-decoration:none;font-size:14px">? How to use</a><button id="uploadBtn">⬆ Upload .md / .txt</button><input id="fileInput" type="file" accept=".md,.markdown,.txt" hidden>
 <span id="uploadMsg"></span></header>
 <main>
-<section id="boardWrap"><div id="board"></div></section>
+<section id="boardWrap" tabindex="0" aria-label="Board — scroll to see the whole 2000 by 1200 board"><div id="boardSizer"><div id="board"></div></div></section>
 <aside id="transcriptWrap"><div id="transcript"></div></aside>
 </main>
 <footer id="player">
@@ -62,9 +69,9 @@ const SAMPLE = [
  {id:8,kind:"latex",text:"\\frac{1}{2} + \\frac{1}{2} = 1",latex:"\\frac{1}{2} + \\frac{1}{2} = 1",spoken:"one half plus one half equals one",op_index:4,ops_up_to:5},
 ];
 const OPS = [
- {id:0,kind:"write",latex:"2x + 5 = 15",x:120,y:80,note:"The equation we need to solve"},
- {id:1,kind:"write",latex:"2x = 10",x:120,y:200,note:"Subtract 5 from both sides to isolate the x term"},
- {id:2,kind:"write",latex:"x = 5",x:120,y:320,note:"Divide both sides by 2 — that is the answer"},
+ {id:0,kind:"write",latex:"2x + 5 = 15",x:120,y:80,note:"The equation we need to solve",card_id:"start",parents:[]},
+ {id:1,kind:"write",latex:"2x = 10",x:120,y:200,note:"Subtract 5 from both sides to isolate the x term",card_id:"subtract",parents:["start"]},
+ {id:2,kind:"write",latex:"x = 5",x:120,y:320,note:"Divide both sides by 2 — that is the answer",card_id:"answer",parents:["subtract"]},
  {id:3,kind:"clear"},
  {id:4,kind:"write",latex:"\\frac{1}{2} + \\frac{1}{2} = 1",x:120,y:80},
 ];
@@ -77,11 +84,12 @@ const $=id=>document.getElementById(id);
 const synth=window.speechSynthesis||null;
 function replay(upTo){const c=[];for(let i=0;i<Math.min(ops.length,upTo);i++){const o=ops[i];if(o.kind==="clear"){if(!SHOW_ALL)c.length=0;}else{let cy=o.y;if(SHOW_ALL){while(c.some(k=>k.x===o.x&&k.y===cy))cy+=120;}c.push({...o,y:cy});}}return c;}
 function visibleCards(){if(SHOW_ALL) return replay(ops.length);const s=segments[idx];return replay(s?s.ops_up_to:ops.length);}
-function renderBoard(){const b=$("board");b.innerHTML="";visibleCards().forEach(c=>{const el=document.createElement("div");el.className="card";el.style.left=c.x+"px";el.style.top=c.y+"px";try{katex.render(c.latex,el);}catch(e){el.textContent=c.latex;}el.title=c.note||c.latex;if(c.note){el.classList.add("has-note");const bd=document.createElement("span");bd.className="noteBadge";bd.textContent="ⓘ";bd.title=c.note;el.appendChild(bd);}el.onclick=()=>jumpTo(segments.find(s=>s.op_index===c.id).id);b.appendChild(el);});}
+function renderBoard(){const b=$("board");b.innerHTML="";const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("id","edges");svg.setAttribute("width","2000");svg.setAttribute("height","1200");svg.innerHTML='<defs><marker id="edgeArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5ec8a6"/></marker></defs>';b.appendChild(svg);const placed=[];visibleCards().forEach(c=>{const el=document.createElement("div");el.className="card";el.style.left=c.x+"px";el.style.top=c.y+"px";try{katex.render(c.latex,el);}catch(e){el.textContent=c.latex;}el.title=c.note||c.latex;if(c.note){el.classList.add("has-note");const bd=document.createElement("span");bd.className="noteBadge";bd.textContent="ⓘ";bd.title=c.note;el.appendChild(bd);const nt=document.createElement("div");nt.className="noteText";nt.textContent=c.note;el.appendChild(nt);}el.onclick=()=>jumpTo(segments.find(s=>s.op_index===c.id).id);b.appendChild(el);placed.push({card:c,el});});drawEdges(svg,placed);}
+function drawEdges(svg,placed){const byId=new Map();placed.forEach(p=>{if(p.card.card_id)byId.set(p.card.card_id,p);});const NS="http://www.w3.org/2000/svg";placed.forEach(p=>{(p.card.parents||[]).forEach(pid=>{const par=byId.get(pid);if(!par)return;const x1=par.el.offsetLeft+par.el.offsetWidth/2,y1=par.el.offsetTop+par.el.offsetHeight,x2=p.el.offsetLeft+p.el.offsetWidth/2,y2=p.el.offsetTop,dy=Math.max(40,Math.abs(y2-y1)/2);const path=document.createElementNS(NS,"path");path.setAttribute("class","edge");path.setAttribute("d",`M ${x1} ${y1} C ${x1} ${y1+dy}, ${x2} ${y2-dy}, ${x2} ${y2}`);path.setAttribute("marker-end","url(#edgeArrow)");svg.appendChild(path);});});}
 function updateUI(){renderBoard();$("segLabel").textContent=segments.length?`${idx+1} / ${segments.length}`:"0 / 0";$("scrub").max=Math.max(0,segments.length-1);$("scrub").value=idx;document.querySelectorAll(".seg").forEach(el=>el.classList.toggle("active",+el.dataset.id===idx));document.querySelectorAll(".card").forEach(el=>{const s=segments[idx];el.classList.toggle("active",!!s&&s.op_index!==undefined&&+el.dataset.op===s.op_index);});const s=segments[idx];if(s){$("captionText").textContent=s.spoken;$("captionBar").style.display=captionsOn?"":"none";}$("playBtn").textContent=playing?"⏸ Pause":(isPaused?"▶ Resume":"▶ Play");}
 function clearIndices(){const out=[];ops.forEach((op,k)=>{if(op.kind!=="clear")return;const i=segments.findIndex(s=>s.ops_up_to>k);if(i>0&&!out.includes(i))out.push(i);});return out;}
 function renderClearMarks(){const w=$("scrubMarks");if(!w)return;w.innerHTML="";const n=segments.length;if(n<2)return;clearIndices().forEach(i=>{const m=document.createElement("button");m.className="clearMark";m.type="button";m.style.left=(i/(n-1)*100)+"%";m.title="Board cleared here — segment "+(i+1);m.onclick=()=>jumpTo(i);w.appendChild(m);});}
-function renderTranscript(){const tr=$("transcript");tr.innerHTML="";const clears=new Set(clearIndices());segments.forEach(s=>{if(clears.has(s.id)){const dv=document.createElement("div");dv.className="clearDiv";dv.textContent="— Board cleared —";tr.appendChild(dv);}const d=document.createElement("div");if(s.note){d.title=s.note;}d.className="seg "+s.kind;d.dataset.id=s.id;if(s.kind==="latex"){try{katex.render(s.latex,d);}catch(e){d.textContent=s.latex;}}else d.textContent=s.text;d.onclick=()=>jumpTo(s.id);tr.appendChild(d);});}
+function renderTranscript(){const tr=$("transcript");tr.innerHTML="";const clears=new Set(clearIndices());segments.forEach(s=>{if(clears.has(s.id)){const dv=document.createElement("div");dv.className="clearDiv";dv.textContent="— Board cleared —";tr.appendChild(dv);}const d=document.createElement("div");if(s.note){d.title=s.note;}d.className="seg "+s.kind;d.dataset.id=s.id;if(s.kind==="latex"){try{katex.render(s.latex,d);}catch(e){d.textContent=s.latex;}}else d.textContent=s.text;if(s.note){const nt=document.createElement("div");nt.className="noteText";nt.textContent=s.note;d.appendChild(nt);}d.onclick=()=>jumpTo(s.id);tr.appendChild(d);});}
 function render(){renderBoard();renderTranscript();renderClearMarks();updateUI();}
 function clearFallback(){if(fallbackTimer){clearTimeout(fallbackTimer);fallbackTimer=null;}}
 async function ensureKokoro(){
@@ -134,6 +142,89 @@ function populateVoices(){const sel=$("voiceSel");if(!sel)return;sel.innerHTML="
   else{KOKORO_VOICES.forEach(([id,label])=>{const o=document.createElement("option");o.value="kokoro:"+id;o.textContent=label+(id==="af_heart"?" (default)":"");sel.appendChild(o);});
     sel.value="kokoro:"+kokoroVoice;$("ttsStatus").textContent=KOKORO_VOICES.length+" Kokoro voices available.";}}
 $("voiceSel").onchange=e=>{const v=e.target.value;if(v.startsWith("kokoro:"))kokoroVoice=v.slice(7);else if(v.startsWith("system:"))systemVoice=v.slice(7);else systemVoice="";if(playing)speakCurrent();};
+// Zoom math — identical copy of static/zoom.js (pure, no DOM). Zoom is
+// view-only: it never touches board.md, the parser, or the API.
+const ZoomMath = (function () {
+  const BOARD_W = 2000, BOARD_H = 1200;
+  const STEPS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+  const MIN = STEPS[0], MAX = STEPS[STEPS.length - 1];
+  function clampZoom(z) { if (!isFinite(z)) return 1; return Math.min(MAX, Math.max(MIN, z)); }
+  function stepZoom(z, dir) {
+    z = clampZoom(z); let i;
+    if (dir > 0) { for (i = 0; i < STEPS.length; i++) if (STEPS[i] > z + 1e-9) return STEPS[i]; return MAX; }
+    for (i = STEPS.length - 1; i >= 0; i--) if (STEPS[i] < z - 1e-9) return STEPS[i]; return MIN;
+  }
+  function fitZoom(vw, vh, bw, bh) {
+    bw = bw || BOARD_W; bh = bh || BOARD_H;
+    if (!(vw > 0 && vh > 0)) return 1;
+    return clampZoom(Math.min(vw / bw, vh / bh));
+  }
+  function zoomPercent(z) { return Math.round(z * 100) + "%"; }
+  return {BOARD_W, BOARD_H, STEPS, MIN, MAX, clampZoom, stepZoom, fitZoom, zoomPercent};
+})();
+// Zoom state: #board is scaled with a transform (origin top left) and
+// #boardSizer is sized to 2000*zoom x 1200*zoom, so scrollbars and
+// drag-pan keep working. Edge geometry uses offsetLeft/offsetTop (board
+// coordinates, unaffected by the transform) and the SVG layer lives inside
+// #board, so arrows scale with the cards and stay attached at any zoom.
+// Plain wheel still scrolls; only Ctrl/Cmd+wheel zooms.
+let zoom = 1;
+try { zoom = ZoomMath.clampZoom(parseFloat(localStorage.getItem("wb_zoom") || "1") || 1); } catch (e) {}
+function applyZoom(keepCenter) {
+  const wrap = $("boardWrap"), board = $("board"), sizer = $("boardSizer");
+  if (!wrap || !board || !sizer) return;
+  const old = parseFloat(board.dataset.scale || "1") || 1;
+  let bx = 1000, by = 600;
+  if (keepCenter) {
+    bx = (wrap.scrollLeft + wrap.clientWidth / 2) / old;
+    by = (wrap.scrollTop + wrap.clientHeight / 2) / old;
+  }
+  board.style.transform = "scale(" + zoom + ")";
+  board.dataset.scale = String(zoom);
+  sizer.style.width = (ZoomMath.BOARD_W * zoom) + "px";
+  sizer.style.height = (ZoomMath.BOARD_H * zoom) + "px";
+  if (keepCenter) {
+    wrap.scrollLeft = bx * zoom - wrap.clientWidth / 2;
+    wrap.scrollTop = by * zoom - wrap.clientHeight / 2;
+  }
+  const zl = $("zoomLabel"); if (zl) zl.textContent = ZoomMath.zoomPercent(zoom);
+  try { localStorage.setItem("wb_zoom", String(zoom)); } catch (e) {}
+}
+function setZoom(z, keepCenter) { zoom = ZoomMath.clampZoom(z); applyZoom(keepCenter); }
+function zoomIn() { setZoom(ZoomMath.stepZoom(zoom, +1), true); }
+function zoomOut() { setZoom(ZoomMath.stepZoom(zoom, -1), true); }
+function zoomFit() { const w = $("boardWrap"); setZoom(ZoomMath.fitZoom(w.clientWidth, w.clientHeight), true); }
+function zoomReset() { setZoom(1, true); }
+$("zoomOutBtn").onclick = zoomOut;
+$("zoomInBtn").onclick = zoomIn;
+$("zoomFitBtn").onclick = zoomFit;
+$("zoomResetBtn").onclick = zoomReset;
+$("boardWrap").addEventListener("wheel", e => {
+  if (e.ctrlKey || e.metaKey) { e.preventDefault(); if (e.deltaY < 0) zoomIn(); else zoomOut(); }
+}, {passive: false});
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "TEXTAREA" || (e.target.tagName === "INPUT" && e.target.type !== "range")) return;
+  if (e.key === "+" || e.key === "=") { zoomIn(); return; }
+  if (e.key === "-") { zoomOut(); return; }
+  if (e.key === "0") { zoomReset(); return; }
+});
+applyZoom(false);
+// Middle-click (wheel click) + move pans the board, from anywhere on it.
+// Left-drag pans on empty space too. Plain wheel still scrolls.
+let drag = null;
+$("boardWrap").addEventListener("pointerdown", e => {
+  if (e.button === 1) {
+    e.preventDefault();
+    drag = {x: e.clientX, y: e.clientY, sl: $("boardWrap").scrollLeft, st: $("boardWrap").scrollTop};
+    $("boardWrap").classList.add("grabbing");
+  } else if (e.target.id === "board" || e.target.id === "boardSizer" || e.target.id === "boardWrap" || e.target.id === "edges")
+    drag = {x: e.clientX, y: e.clientY, sl: $("boardWrap").scrollLeft, st: $("boardWrap").scrollTop};
+});
+window.addEventListener("pointermove", e => {
+  if (drag) { $("boardWrap").scrollLeft = drag.sl - (e.clientX - drag.x); $("boardWrap").scrollTop = drag.st - (e.clientY - drag.y); }
+});
+window.addEventListener("pointerup", () => { drag = null; $("boardWrap").classList.remove("grabbing"); });
+$("boardWrap").addEventListener("auxclick", e => { if (e.button === 1) e.preventDefault(); });
 const SHOW_ALL = new URLSearchParams(location.search).get("show") === "all";
 if(synth){populateVoices();synth.onvoiceschanged=populateVoices;}else populateVoices();
 // Upload: parse .md/.txt locally (same rules as parser.py, simplified)
@@ -141,9 +232,10 @@ function parseFile(text){
   const lines=text.splitlines?text.split("\n"):text.split("\n");let segs=[],o=[],sid=0,oid=0,nextY=80;
   let i=0;while(i<lines.length){const line=lines[i];
     if(/^\s*<!--\s*CLEAR\s*-->\s*$/.test(line)){o.push({id:oid++,kind:"clear"});nextY=80;i++;continue;}
-    const m=line.match(/^```latex(?:\s*@(-?\d+)\s*,\s*(-?\d+))?(?:\s*note="([^"]*)")?\s*$/);
+    const m=line.match(/^```latex(?:\s*@(-?\d+)\s*,\s*(-?\d+))?\s*(.*?)\s*$/);
+    const attrs={};if(m){(m[3]||"").replace(/(\w+)="([^"]*)"/g,(a,k,v)=>{attrs[k]=v;return a;});}
     if(m){let buf=[],j=i+1;while(j<lines.length&&lines[j].trim()!=="```"){buf.push(lines[j]);j++;}const latex=buf.join("\n").trim();
-      if(latex){const x=m[1]?+m[1]:120,y=m[2]?+m[2]:nextY;const note=m[3]||null;const op={id:oid++,kind:"write",latex,x,y,note};o.push(op);segs.push({id:sid++,kind:"latex",text:latex,latex,spoken:latex.replace("="," equals "),op_index:op.id,ops_up_to:o.length,note});if(!m[1])nextY=y+120;}
+      if(latex){const x=m[1]?+m[1]:120,y=m[2]?+m[2]:nextY;const note=attrs.note||null;const card_id=attrs.id||null;const parents=attrs.parent?attrs.parent.split(",").map(s=>s.trim()).filter(Boolean):[];const op={id:oid++,kind:"write",latex,x,y,note,card_id,parents};o.push(op);segs.push({id:sid++,kind:"latex",text:latex,latex,spoken:latex.replace("="," equals "),op_index:op.id,ops_up_to:o.length,note});if(!m[1])nextY=y+120;}
       i=j+1;continue;}
     if(line.trim()){segs.push({id:sid++,kind:"narration",text:line.trim(),spoken:line.trim(),ops_up_to:o.length});}
     i++;}
