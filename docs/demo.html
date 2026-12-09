@@ -10,7 +10,8 @@ body{margin:0;background:#0f1420;color:#e8ecf4;font-family:system-ui,sans-serif;
 header{display:flex;gap:10px;align-items:center;padding:10px 16px;background:#171e2e}
 button{background:#24304a;color:#e8ecf4;border:1px solid #33415f;border-radius:8px;padding:7px 12px;cursor:pointer}
 main{flex:1;display:grid;grid-template-columns:65% 35%;min-height:0}
-#boardWrap{position:relative;overflow:auto;background:#0b0f18}
+#boardWrap{position:relative;overflow:auto;background:#0b0f18;scrollbar-width:none}
+#boardWrap::-webkit-scrollbar{display:none}
 #boardSizer{width:2000px;height:1200px}
 #board{position:relative;width:2000px;height:1200px;transform-origin:top left}
 #zoomBar{display:inline-flex;gap:6px;align-items:center}

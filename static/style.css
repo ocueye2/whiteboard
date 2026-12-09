@@ -9,7 +9,8 @@ main{flex:1;display:grid;grid-template-columns:65% 35%;min-height:0}
    wrap. It used to be overflow:hidden with a wheel handler that zoomed
    instead of scrolling, so cards past the viewport could never be
    reached. Now the wheel / trackpad / keyboard scroll natively. */
-#boardWrap{position:relative;overflow:auto;background:#0b0f18}
+#boardWrap{position:relative;overflow:auto;background:#0b0f18;scrollbar-width:none}
+#boardWrap::-webkit-scrollbar{display:none}
 #boardWrap:focus{outline:1px solid var(--accent);outline-offset:-1px}
 /* Zoom: #board is scaled with a transform (origin top left) and
    #boardSizer is sized to 2000*zoom x 1200*zoom, so the scrollbars and
